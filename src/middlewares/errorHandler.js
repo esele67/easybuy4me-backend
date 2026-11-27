@@ -1,14 +1,25 @@
+
 export default function errorHandler(err, req, res, next) {
-  const statusCode = err.statusCode || 500;
+  let statusCode = err.statusCode || 500;
+  let message = err.message || "An unexpected error occurred";
+
+  if (err.name === "SequelizeUniqueConstraintError") {
+    statusCode = 409;
+    message = "A record with these details already exists";
+  }
+
+  if (err.name === "SequelizeValidationError") {
+    statusCode = 400;
+    message = err.errors?.[0]?.message || "Invalid data provided";
+  }
 
   if (statusCode >= 500) {
     console.error(err);
+    message = "An unexpected error occurred";
   }
 
   res.status(statusCode).json({
     success: false,
-    message: statusCode >= 500
-      ? "An unexpected error occurred"
-      : err.message
+    message
   });
 }

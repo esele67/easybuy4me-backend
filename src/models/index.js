@@ -1,0 +1,934 @@
+
+import { DataTypes } from "sequelize";
+import sequelize from "../config/database.js";
+
+const id = {
+  type: DataTypes.BIGINT.UNSIGNED,
+  primaryKey: true,
+  autoIncrement: true
+};
+
+const money = {
+  type: DataTypes.DECIMAL(14, 2)
+};
+
+const defineOptions = (tableName) => ({
+  tableName,
+  timestamps: true,
+  underscored: true
+});
+
+// 1. USERS
+export const User = sequelize.define("User", {
+  id,
+  full_name: {
+    type: DataTypes.STRING(150),
+    allowNull: false
+  },
+  email: {
+    type: DataTypes.STRING(190),
+    allowNull: false,
+    unique: true,
+    set(value) {
+      this.setDataValue("email", value?.trim().toLowerCase());
+    }
+  },
+  phone: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+    unique: true
+  },
+  password_hash: {
+    type: DataTypes.STRING(255),
+    allowNull: false
+  },
+  role: {
+    type: DataTypes.ENUM(
+      "super_admin",
+      "admin",
+      "member",
+      "group_leader",
+      "cooperative_manager",
+      "delivery_agent"
+    ),
+    allowNull: false,
+    defaultValue: "member"
+  },
+  status: {
+    type: DataTypes.ENUM("active", "suspended"),
+    allowNull: false,
+    defaultValue: "active"
+  }
+}, {
+  ...defineOptions("users"),
+  defaultScope: {
+    attributes: { exclude: ["password_hash"] }
+  }
+});
+
+// 2. COOPERATIVES
+export const Cooperative = sequelize.define("Cooperative", {
+  id,
+  name: {
+    type: DataTypes.STRING(150),
+    allowNull: false
+  },
+  description: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  org_type: {
+    type: DataTypes.ENUM(
+      "staff_cooperative",
+      "community_association",
+      "farmers_cooperative",
+      "religious_body",
+      "trade_association",
+      "other"
+    ),
+    allowNull: false
+  },
+  location: {
+    type: DataTypes.STRING(150),
+    allowNull: true
+  },
+  manager_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.ENUM("active", "inactive"),
+    allowNull: false,
+    defaultValue: "active"
+  }
+}, defineOptions("cooperatives"));
+
+// 3. COOPERATIVE MEMBERS
+export const CooperativeMember = sequelize.define("CooperativeMember", {
+  id,
+  cooperative_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  user_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  full_name: {
+    type: DataTypes.STRING(150),
+    allowNull: false
+  },
+  phone: {
+    type: DataTypes.STRING(20),
+    allowNull: true
+  },
+  status: {
+    type: DataTypes.ENUM("active", "removed"),
+    allowNull: false,
+    defaultValue: "active"
+  }
+}, {
+  ...defineOptions("cooperative_members"),
+  indexes: [
+    { unique: true, fields: ["cooperative_id", "user_id"] },
+    { fields: ["user_id"] }
+  ]
+});
+
+// 4. PRODUCTS
+export const Product = sequelize.define("Product", {
+  id,
+  name: {
+    type: DataTypes.STRING(190),
+    allowNull: false
+  },
+  description: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  sku: {
+    type: DataTypes.STRING(40),
+    allowNull: true,
+    unique: true
+  },
+  category: {
+    type: DataTypes.STRING(100),
+    allowNull: true
+  },
+  image_url: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  unit: {
+    type: DataTypes.ENUM(
+      "piece",
+      "bag",
+      "kg",
+      "litre",
+      "carton",
+      "jerrycan",
+      "pack",
+      "set",
+      "bundle",
+      "crate"
+    ),
+    allowNull: false
+  },
+  regular_price: {
+    ...money,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.ENUM("active", "inactive"),
+    allowNull: false,
+    defaultValue: "active"
+  }
+}, {
+  ...defineOptions("products"),
+  indexes: [
+    { fields: ["name"] },
+    { fields: ["category", "status"] }
+  ]
+});
+
+// 5. PURCHASING GROUPS
+export const PurchasingGroup = sequelize.define("PurchasingGroup", {
+  id,
+  name: {
+    type: DataTypes.STRING(190),
+    allowNull: false
+  },
+  description: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  product_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  cooperative_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  leader_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.ENUM("open", "ordered", "completed", "cancelled"),
+    allowNull: false,
+    defaultValue: "open"
+  },
+  regular_price: {
+    ...money,
+    allowNull: false
+  },
+  bulk_price: {
+    ...money,
+    allowNull: false
+  },
+  target_quantity: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false
+  },
+  max_units_per_member: {
+    type: DataTypes.SMALLINT.UNSIGNED,
+    allowNull: false,
+    defaultValue: 1
+  },
+  visibility: {
+    type: DataTypes.ENUM("everyone", "cooperative_members"),
+    allowNull: false,
+    defaultValue: "everyone"
+  },
+  join_policy: {
+    type: DataTypes.ENUM("everyone", "cooperative_members"),
+    allowNull: false,
+    defaultValue: "everyone"
+  },
+  contribution_mode: {
+    type: DataTypes.ENUM("flexible", "scheduled", "suggested"),
+    allowNull: false,
+    defaultValue: "flexible"
+  },
+  installment_amount: {
+    ...money,
+    allowNull: true
+  },
+  installment_frequency: {
+    type: DataTypes.ENUM("weekly", "biweekly", "monthly"),
+    allowNull: true
+  },
+  schedule_start_date: {
+    type: DataTypes.DATEONLY,
+    allowNull: true
+  },
+  payment_deadline: {
+    type: DataTypes.DATEONLY,
+    allowNull: true
+  },
+  withdrawals_allowed: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true
+  },
+  withdrawal_cutoff_date: {
+    type: DataTypes.DATEONLY,
+    allowNull: true
+  },
+  penalty_amount: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  platform_penalty_percent: {
+    type: DataTypes.DECIMAL(5, 2),
+    allowNull: false,
+    defaultValue: 0
+  },
+  replacement_period_days: {
+    type: DataTypes.SMALLINT.UNSIGNED,
+    allowNull: false,
+    defaultValue: 0
+  },
+  expected_delivery_date: {
+    type: DataTypes.DATEONLY,
+    allowNull: true
+  }
+}, {
+  ...defineOptions("purchasing_groups"),
+  indexes: [
+    { fields: ["product_id", "status"] },
+    { fields: ["leader_id"] },
+    { fields: ["cooperative_id"] },
+    { fields: ["status", "visibility"] }
+  ]
+});
+
+// 6. GROUP MEMBERS
+export const GroupMember = sequelize.define("GroupMember", {
+  id,
+  group_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  user_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  full_name: {
+    type: DataTypes.STRING(150),
+    allowNull: false
+  },
+  phone: {
+    type: DataTypes.STRING(20),
+    allowNull: true
+  },
+  quantity: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false,
+    defaultValue: 1
+  },
+  amount_due: {
+    ...money,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.ENUM("active", "withdrawing", "withdrawn"),
+    allowNull: false,
+    defaultValue: "active"
+  },
+  added_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  terms_accepted_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  joined_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+    defaultValue: DataTypes.NOW
+  },
+  left_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  }
+}, {
+  ...defineOptions("group_members"),
+  indexes: [
+    { unique: true, fields: ["group_id", "user_id"] },
+    { fields: ["user_id"] },
+    { fields: ["group_id", "status"] },
+    { fields: ["group_id", "phone"] }
+  ]
+});
+
+// 7. CONTRIBUTIONS
+export const Contribution = sequelize.define("Contribution", {
+  id,
+  group_member_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  type: {
+    type: DataTypes.ENUM("payment", "refund"),
+    allowNull: false,
+    defaultValue: "payment"
+  },
+  reason: {
+    type: DataTypes.ENUM("withdrawal", "surplus", "shortfall", "other"),
+    allowNull: true
+  },
+  amount: {
+    ...money,
+    allowNull: false
+  },
+  method: {
+    type: DataTypes.ENUM("bank_transfer", "cash", "pos", "other"),
+    allowNull: false
+  },
+  reference: {
+    type: DataTypes.STRING(80),
+    allowNull: true
+  },
+  reference_key: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+    unique: true
+  },
+  idempotency_key: {
+    type: DataTypes.STRING(64),
+    allowNull: true,
+    unique: true
+  },
+  payment_date: {
+    type: DataTypes.DATEONLY,
+    allowNull: false
+  },
+  notes: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  status: {
+    type: DataTypes.ENUM("pending", "confirmed", "rejected"),
+    allowNull: false,
+    defaultValue: "pending"
+  },
+  submitted_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  verified_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  verified_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  rejection_reason: {
+    type: DataTypes.STRING(300),
+    allowNull: true
+  },
+  withdrawal_request_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  }
+}, {
+  ...defineOptions("contributions"),
+  indexes: [
+    { fields: ["group_member_id", "status"] },
+    { fields: ["status"] }
+  ]
+});
+
+// 8. ORDERS
+export const Order = sequelize.define("Order", {
+  id,
+  group_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false,
+    unique: true
+  },
+  reference: {
+    type: DataTypes.STRING(30),
+    allowNull: true,
+    unique: true
+  },
+  supplier_name: {
+    type: DataTypes.STRING(190),
+    allowNull: false
+  },
+  supplier_contact: {
+    type: DataTypes.STRING(190),
+    allowNull: true
+  },
+  quantity_ordered: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false
+  },
+  expected_total_cost: {
+    ...money,
+    allowNull: false
+  },
+  actual_total_cost: {
+    ...money,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.ENUM(
+      "placed",
+      "processing",
+      "shipped",
+      "received",
+      "completed",
+      "cancelled"
+    ),
+    allowNull: false,
+    defaultValue: "placed"
+  },
+  expected_delivery_date: {
+    type: DataTypes.DATEONLY,
+    allowNull: true
+  },
+  pickup_location: {
+    type: DataTypes.STRING(300),
+    allowNull: false
+  },
+  choice_deadline: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  received_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  reconciled_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  reconciliation_note: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  placed_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  notes: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  }
+}, {
+  ...defineOptions("orders"),
+  indexes: [{ fields: ["status"] }]
+});
+
+// 9. DELIVERIES
+export const Delivery = sequelize.define("Delivery", {
+  id,
+  order_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  group_member_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  quantity_expected: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false
+  },
+  quantity_received: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false,
+    defaultValue: 0
+  },
+  quantity_damaged: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false,
+    defaultValue: 0
+  },
+  quantity_missing: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false,
+    defaultValue: 0
+  },
+  shortfall_resolution: {
+    type: DataTypes.ENUM("none", "awaiting_supplier", "refunded"),
+    allowNull: false,
+    defaultValue: "none"
+  },
+  method: {
+    type: DataTypes.ENUM("pickup", "delivery"),
+    allowNull: false,
+    defaultValue: "pickup"
+  },
+  method_chosen: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  delivery_address: {
+    type: DataTypes.STRING(400),
+    allowNull: true
+  },
+  recipient_phone: {
+    type: DataTypes.STRING(20),
+    allowNull: true
+  },
+  delivery_fee: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  fee_status: {
+    type: DataTypes.ENUM("none", "unpaid", "paid"),
+    allowNull: false,
+    defaultValue: "none"
+  },
+  fee_reference: {
+    type: DataTypes.STRING(80),
+    allowNull: true
+  },
+  fee_paid_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  status: {
+    type: DataTypes.ENUM(
+      "pending",
+      "ready",
+      "out_for_delivery",
+      "completed",
+      "cancelled"
+    ),
+    allowNull: false,
+    defaultValue: "pending"
+  },
+  agent_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  completed_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  notes: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  }
+}, {
+  ...defineOptions("deliveries"),
+  indexes: [
+    { unique: true, fields: ["order_id", "group_member_id"] },
+    { fields: ["agent_id", "status"] }
+  ]
+});
+
+// 10. WITHDRAWAL REQUESTS
+export const WithdrawalRequest = sequelize.define("WithdrawalRequest", {
+  id,
+  group_member_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  reason: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  status: {
+    type: DataTypes.ENUM(
+      "requested",
+      "rejected",
+      "awaiting_replacement",
+      "completed",
+      "cancelled"
+    ),
+    allowNull: false,
+    defaultValue: "requested"
+  },
+  requested_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+    defaultValue: DataTypes.NOW
+  },
+  decided_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  decided_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  decision_note: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  after_cutoff: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  replacement_deadline: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  replacement_member_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true,
+    unique: true
+  },
+  penalty_amount: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  platform_share: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  group_share: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  penalty_waived: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  refund_amount: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  completed_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  }
+}, {
+  ...defineOptions("withdrawal_requests"),
+  indexes: [
+    { fields: ["group_member_id", "status"] }
+  ]
+});
+
+// ASSOCIATIONS
+
+// Users
+User.hasMany(Cooperative, {
+  foreignKey: "manager_id",
+  as: "managedCooperatives"
+});
+Cooperative.belongsTo(User, {
+  foreignKey: "manager_id",
+  as: "manager"
+});
+
+User.hasMany(CooperativeMember, {
+  foreignKey: "user_id",
+  as: "cooperativeMemberships"
+});
+CooperativeMember.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user"
+});
+
+User.hasMany(PurchasingGroup, {
+  foreignKey: "leader_id",
+  as: "ledGroups"
+});
+PurchasingGroup.belongsTo(User, {
+  foreignKey: "leader_id",
+  as: "leader"
+});
+
+User.hasMany(GroupMember, {
+  foreignKey: "user_id",
+  as: "groupMemberships"
+});
+GroupMember.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user"
+});
+
+User.hasMany(GroupMember, {
+  foreignKey: "added_by",
+  as: "manuallyAddedMembers"
+});
+GroupMember.belongsTo(User, {
+  foreignKey: "added_by",
+  as: "addedBy"
+});
+
+User.hasMany(Contribution, {
+  foreignKey: "submitted_by",
+  as: "submittedContributions"
+});
+Contribution.belongsTo(User, {
+  foreignKey: "submitted_by",
+  as: "submitter"
+});
+
+User.hasMany(Contribution, {
+  foreignKey: "verified_by",
+  as: "verifiedContributions"
+});
+Contribution.belongsTo(User, {
+  foreignKey: "verified_by",
+  as: "verifier"
+});
+
+User.hasMany(Order, {
+  foreignKey: "placed_by",
+  as: "placedOrders"
+});
+Order.belongsTo(User, {
+  foreignKey: "placed_by",
+  as: "placedBy"
+});
+
+User.hasMany(Delivery, {
+  foreignKey: "agent_id",
+  as: "assignedDeliveries"
+});
+Delivery.belongsTo(User, {
+  foreignKey: "agent_id",
+  as: "agent"
+});
+
+User.hasMany(WithdrawalRequest, {
+  foreignKey: "decided_by",
+  as: "decidedWithdrawals"
+});
+WithdrawalRequest.belongsTo(User, {
+  foreignKey: "decided_by",
+  as: "decidedBy"
+});
+
+// Cooperatives
+Cooperative.hasMany(CooperativeMember, {
+  foreignKey: "cooperative_id",
+  as: "members"
+});
+CooperativeMember.belongsTo(Cooperative, {
+  foreignKey: "cooperative_id",
+  as: "cooperative"
+});
+
+Cooperative.hasMany(PurchasingGroup, {
+  foreignKey: "cooperative_id",
+  as: "purchasingGroups"
+});
+PurchasingGroup.belongsTo(Cooperative, {
+  foreignKey: "cooperative_id",
+  as: "cooperative"
+});
+
+// Products and groups
+Product.hasMany(PurchasingGroup, {
+  foreignKey: "product_id",
+  as: "purchasingGroups"
+});
+PurchasingGroup.belongsTo(Product, {
+  foreignKey: "product_id",
+  as: "product"
+});
+
+// Purchasing groups and members
+PurchasingGroup.hasMany(GroupMember, {
+  foreignKey: "group_id",
+  as: "members"
+});
+GroupMember.belongsTo(PurchasingGroup, {
+  foreignKey: "group_id",
+  as: "group"
+});
+
+// Member financial records
+GroupMember.hasMany(Contribution, {
+  foreignKey: "group_member_id",
+  as: "contributions"
+});
+Contribution.belongsTo(GroupMember, {
+  foreignKey: "group_member_id",
+  as: "groupMember"
+});
+
+GroupMember.hasMany(WithdrawalRequest, {
+  foreignKey: "group_member_id",
+  as: "withdrawalRequests"
+});
+WithdrawalRequest.belongsTo(GroupMember, {
+  foreignKey: "group_member_id",
+  as: "groupMember"
+});
+
+GroupMember.hasMany(WithdrawalRequest, {
+  foreignKey: "replacement_member_id",
+  as: "replacementFor"
+});
+WithdrawalRequest.belongsTo(GroupMember, {
+  foreignKey: "replacement_member_id",
+  as: "replacementMember"
+});
+
+// Orders and deliveries
+PurchasingGroup.hasOne(Order, {
+  foreignKey: "group_id",
+  as: "order"
+});
+Order.belongsTo(PurchasingGroup, {
+  foreignKey: "group_id",
+  as: "group"
+});
+
+Order.hasMany(Delivery, {
+  foreignKey: "order_id",
+  as: "deliveries"
+});
+Delivery.belongsTo(Order, {
+  foreignKey: "order_id",
+  as: "order"
+});
+
+GroupMember.hasMany(Delivery, {
+  foreignKey: "group_member_id",
+  as: "deliveries"
+});
+Delivery.belongsTo(GroupMember, {
+  foreignKey: "group_member_id",
+  as: "groupMember"
+});
+
+// Withdrawal refunds
+WithdrawalRequest.hasMany(Contribution, {
+  foreignKey: "withdrawal_request_id",
+  as: "refundContributions"
+});
+Contribution.belongsTo(WithdrawalRequest, {
+  foreignKey: "withdrawal_request_id",
+  as: "withdrawalRequest"
+});
+
+export {
+  sequelize
+};
+
+export default {
+  sequelize,
+  User,
+  Cooperative,
+  CooperativeMember,
+  Product,
+  PurchasingGroup,
+  GroupMember,
+  Contribution,
+  Order,
+  Delivery,
+  WithdrawalRequest
+};
