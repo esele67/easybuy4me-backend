@@ -1,8 +1,11 @@
+import Decimal from "decimal.js";
+
 import {
   sequelize,
   Delivery,
   DeliveryAdjustment,
   GroupMember,
+  Contribution,
   User,
   Order,
   PurchasingGroup,
@@ -182,7 +185,6 @@ export async function recordDeliveryAdjustment(deliveryId, data, user) {
       );
     }
 
-    // Get all previous supplier adjustments for this delivery.
     const adjustments = await DeliveryAdjustment.findAll({
       where: { delivery_id: delivery.id },
       transaction,
@@ -204,16 +206,16 @@ export async function recordDeliveryAdjustment(deliveryId, data, user) {
 
     const limits = {
       replacement_for_damaged: damaged,
-      refund_for_damaged: damaged,
       replacement_for_missing: missing,
+      refund_for_damaged: damaged,
       refund_for_missing: missing,
     };
 
-    const alreadyResolved =
-      totals[data.type] +
-      (data.type.startsWith("replacement_")
-        ? totals[data.type.replace("replacement_", "refund_")]
-        : totals[data.type.replace("refund_", "replacement_")]);
+    const oppositeType = data.type.startsWith("replacement_")
+      ? data.type.replace("replacement_", "refund_")
+      : data.type.replace("refund_", "replacement_");
+
+    const alreadyResolved = totals[data.type] + totals[oppositeType];
 
     if (alreadyResolved + data.quantity > limits[data.type]) {
       throw new ApiError(
@@ -223,15 +225,47 @@ export async function recordDeliveryAdjustment(deliveryId, data, user) {
     }
 
     const isRefund = data.type.startsWith("refund_");
+    let memberRefundAmount = new Decimal(0);
+
+    if (data.type === "refund_for_missing") {
+      const membership = await GroupMember.findByPk(
+        delivery.group_member_id,
+        {
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        }
+      );
+
+      if (!membership || Number(membership.quantity) <= 0) {
+        throw new ApiError(
+          400,
+          "Unable to calculate the member refund for this delivery."
+        );
+      }
+
+      const unitPrice = new Decimal(membership.amount_due).div(
+        membership.quantity
+      );
+
+      memberRefundAmount = unitPrice.mul(data.quantity);
+    } else if (data.type === "refund_for_damaged") {
+      memberRefundAmount = new Decimal(data.member_refund_amount);
+    }
 
     const adjustment = await DeliveryAdjustment.create(
       {
         delivery_id: delivery.id,
         type: data.type,
         quantity: data.quantity,
+
+        // Expected refund from the supplier.
         refund_amount: isRefund
-          ? Number(data.refund_amount).toFixed(2)
+          ? new Decimal(data.refund_amount).toFixed(2)
           : "0.00",
+
+        // Approved refund owed to the member.
+        member_refund_amount: memberRefundAmount.toFixed(2),
+
         supplier_reference: data.supplier_reference || null,
         notes: data.notes || null,
         recorded_by: user.id,
@@ -239,7 +273,6 @@ export async function recordDeliveryAdjustment(deliveryId, data, user) {
       { transaction }
     );
 
-    // Recalculate supplier resolution status.
     const updatedTotals = {
       ...totals,
       [data.type]: totals[data.type] + data.quantity,
@@ -276,6 +309,139 @@ export async function recordDeliveryAdjustment(deliveryId, data, user) {
         include: deliveryIncludes,
         transaction,
       }),
+    };
+  });
+}
+
+export async function recordMemberRefund(
+  deliveryId,
+  adjustmentId,
+  data,
+  user
+) {
+  return sequelize.transaction(async (transaction) => {
+    const delivery = await getDelivery(deliveryId, transaction, true);
+
+    const adjustment = await DeliveryAdjustment.findOne({
+      where: {
+        id: adjustmentId,
+        delivery_id: delivery.id,
+      },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!adjustment) {
+      throw new ApiError(404, "Delivery adjustment not found.");
+    }
+
+    if (
+      !["refund_for_missing", "refund_for_damaged"].includes(
+        adjustment.type
+      )
+    ) {
+      throw new ApiError(
+        400,
+        "Member refunds can only be recorded for refund adjustments."
+      );
+    }
+
+    const approvedAmount = new Decimal(
+      adjustment.member_refund_amount || 0
+    );
+
+    if (approvedAmount.lte(0)) {
+      throw new ApiError(
+        400,
+        "No member refund has been approved for this adjustment."
+      );
+    }
+
+    const existingRefunds = await Contribution.findAll({
+      where: {
+        delivery_adjustment_id: adjustment.id,
+        type: "refund",
+        status: "confirmed",
+      },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    const alreadyRefunded = existingRefunds.reduce(
+      (total, contribution) =>
+        total.plus(contribution.amount),
+      new Decimal(0)
+    );
+
+    const refundAmount = new Decimal(data.amount);
+    const remainingAmount = approvedAmount.minus(alreadyRefunded);
+
+    if (refundAmount.gt(remainingAmount)) {
+      throw new ApiError(
+        400,
+        `Refund exceeds the outstanding approved amount of ${remainingAmount.toFixed(2)}.`
+      );
+    }
+
+    const reference = data.reference?.trim() || null;
+
+    const referenceKey = reference
+      ? `member_refund:${data.method}:${reference.toLowerCase()}`
+          .replace(/\s+/g, "")
+          .slice(0, 100)
+      : null;
+
+    if (referenceKey) {
+      const duplicate = await Contribution.findOne({
+        where: { reference_key: referenceKey },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (duplicate) {
+        throw new ApiError(
+          409,
+          "This refund transaction reference has already been recorded."
+        );
+      }
+    }
+
+    const contribution = await Contribution.create(
+      {
+        group_member_id: delivery.group_member_id,
+        delivery_adjustment_id: adjustment.id,
+        type: "refund",
+        reason: "shortfall",
+        amount: refundAmount.toFixed(2),
+        method: data.method,
+        reference,
+        reference_key: referenceKey,
+        payment_date: data.payment_date,
+        notes: data.notes || null,
+
+        // Admin records this only after the actual transfer.
+        status: "confirmed",
+        submitted_by: user.id,
+        verified_by: user.id,
+        verified_at: new Date(),
+      },
+      { transaction }
+    );
+
+    const totalRefunded = alreadyRefunded.plus(refundAmount);
+    const outstandingRefund = approvedAmount.minus(totalRefunded);
+
+    return {
+      contribution,
+      adjustment,
+      refund_summary: {
+        approved_amount: approvedAmount.toFixed(2),
+        previously_refunded: alreadyRefunded.toFixed(2),
+        amount_refunded_now: refundAmount.toFixed(2),
+        total_refunded: totalRefunded.toFixed(2),
+        outstanding_amount: outstandingRefund.toFixed(2),
+        fully_refunded: outstandingRefund.isZero(),
+      },
     };
   });
 }

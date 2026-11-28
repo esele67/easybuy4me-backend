@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 const phoneSchema = z
@@ -63,33 +62,84 @@ export const deliveryAdjustmentSchema = z
       "refund_for_missing",
     ]),
     quantity: positiveQuantitySchema,
+
+    // Expected refund from the supplier.
     refund_amount: z.union([
-      z.number().positive(),
+      z.number().nonnegative(),
       z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
     ]).optional().default(0),
+
+    // Approved refund owed to the member.
+    member_refund_amount: z.union([
+      z.number().nonnegative(),
+      z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
+    ]).optional().default(0),
+
     supplier_reference: z.string().trim().max(100).optional().nullable(),
     notes: z.string().trim().max(500).optional().nullable(),
   })
   .superRefine((data, ctx) => {
-    const isRefund = data.type.startsWith("refund_");
-    const amount = Number(data.refund_amount);
+    const supplierRefund = Number(data.refund_amount);
+    const memberRefund = Number(data.member_refund_amount);
 
-    if (isRefund && (!Number.isFinite(amount) || amount <= 0)) {
+    const isRefund = data.type.startsWith("refund_");
+
+    if (!isRefund && (supplierRefund > 0 || memberRefund > 0)) {
       ctx.addIssue({
         code: "custom",
         path: ["refund_amount"],
-        message: "A positive refund amount is required for supplier refunds.",
+        message: "Replacement records must not contain refund amounts.",
       });
     }
 
-    if (!isRefund && amount !== 0) {
+    if (
+      data.type === "refund_for_damaged" &&
+      memberRefund <= 0
+    ) {
       ctx.addIssue({
         code: "custom",
-        path: ["refund_amount"],
-        message: "Replacement records must not contain a refund amount.",
+        path: ["member_refund_amount"],
+        message: "Enter the approved refund amount for the member.",
+      });
+    }
+
+    if (
+      data.type === "refund_for_missing" &&
+      memberRefund !== 0
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["member_refund_amount"],
+        message: "Missing goods refunds are calculated automatically.",
       });
     }
   });
+
+export const memberRefundParamsSchema = z.object({
+  id: positiveIdSchema,
+  adjustmentId: positiveIdSchema,
+});
+
+export const recordMemberRefundSchema = z.object({
+  amount: z.union([
+    z.number().positive(),
+    z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
+  ]).refine(
+    (value) => Number(value) > 0,
+    "Refund amount must be greater than zero."
+  ),
+
+  method: z.enum(["bank_transfer", "cash", "pos", "other"]),
+
+  reference: z.string().trim().max(80).optional().nullable(),
+
+  payment_date: z.string().regex(
+    /^\d{4}-\d{2}-\d{2}$/,
+    "Enter the payment date in YYYY-MM-DD format."
+  ),
+
+  notes: z.string().trim().max(500).optional().nullable(),
+});
 
 export const updateDeliveryFeeSchema = z.object({
   delivery_fee: z.union([

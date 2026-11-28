@@ -447,6 +447,10 @@ export const Contribution = sequelize.define("Contribution", {
   withdrawal_request_id: {
     type: DataTypes.BIGINT.UNSIGNED,
     allowNull: true
+  },
+  delivery_adjustment_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
   }
 }, {
   ...defineOptions("contributions"),
@@ -664,6 +668,11 @@ export const DeliveryAdjustment = sequelize.define("DeliveryAdjustment", {
     allowNull: false,
     defaultValue: 0
   },
+  member_refund_amount: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
   supplier_reference: {
     type: DataTypes.STRING(100),
     allowNull: true
@@ -730,6 +739,62 @@ export const SupplierRefund = sequelize.define("SupplierRefund", {
     { fields: ["order_id"] },
     { fields: ["delivery_adjustment_id"] },
     { fields: ["recorded_by"] }
+  ]
+});
+
+// ORDER RECONCILIATIONS
+export const OrderReconciliation = sequelize.define("OrderReconciliation", {
+  id,
+  order_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  revision: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.ENUM("finalized"),
+    allowNull: false,
+    defaultValue: "finalized"
+  },
+  confirmed_member_payments: { ...money, allowNull: false },
+  confirmed_member_refunds: { ...money, allowNull: false },
+  member_refunds_outstanding: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  actual_supplier_cost: { ...money, allowNull: false },
+  supplier_refunds_received: { ...money, allowNull: false },
+  delivery_fees_collected: { ...money, allowNull: false },
+  delivery_fees_outstanding: { ...money, allowNull: false },
+  group_surplus: { ...money, allowNull: false },
+  group_shortfall: { ...money, allowNull: false },
+  transaction_snapshot: {
+    type: DataTypes.JSON,
+    allowNull: false
+  },
+  notes: {
+    type: DataTypes.STRING(1000),
+    allowNull: true
+  },
+  finalized_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  finalized_at: {
+    type: DataTypes.DATE,
+    allowNull: false
+  }
+}, {
+  ...defineOptions("order_reconciliations"),
+  indexes: [
+    {
+      unique: true,
+      fields: ["order_id", "revision"]
+    },
+    { fields: ["finalized_by"] }
   ]
 });
 
@@ -1031,6 +1096,16 @@ DeliveryAdjustment.belongsTo(User, {
   as: "recordedBy"
 });
 
+DeliveryAdjustment.hasMany(Contribution, {
+  foreignKey: "delivery_adjustment_id",
+  as: "memberRefundContributions"
+});
+
+Contribution.belongsTo(DeliveryAdjustment, {
+  foreignKey: "delivery_adjustment_id",
+  as: "deliveryAdjustment"
+});
+
 // Supplier refunds
 Order.hasMany(SupplierRefund, {
   foreignKey: "order_id",
@@ -1062,6 +1137,27 @@ SupplierRefund.belongsTo(User, {
   as: "recordedBy"
 });
 
+// Order reconciliations
+Order.hasMany(OrderReconciliation, {
+  foreignKey: "order_id",
+  as: "reconciliations"
+});
+
+OrderReconciliation.belongsTo(Order, {
+  foreignKey: "order_id",
+  as: "order"
+});
+
+User.hasMany(OrderReconciliation, {
+  foreignKey: "finalized_by",
+  as: "finalizedReconciliations"
+});
+
+OrderReconciliation.belongsTo(User, {
+  foreignKey: "finalized_by",
+  as: "finalizedBy"
+});
+
 // Withdrawal refunds
 WithdrawalRequest.hasMany(Contribution, {
   foreignKey: "withdrawal_request_id",
@@ -1089,5 +1185,6 @@ export default {
   Delivery,
   DeliveryAdjustment,
   SupplierRefund,
+  OrderReconciliation,
   WithdrawalRequest
 };

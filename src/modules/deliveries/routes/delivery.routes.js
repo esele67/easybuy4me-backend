@@ -11,6 +11,7 @@ import {
   chooseDeliveryMethod,
   recordGoodsReceived,
   recordDeliveryAdjustment,
+  recordMemberRefund,
   updateDeliveryFee,
   confirmDeliveryFee,
   assignDeliveryAgent,
@@ -52,6 +53,12 @@ router.post(
   "/:id/adjustments",
   authorize("admin", "super_admin"),
   recordDeliveryAdjustment
+);
+
+router.post(
+  "/:id/adjustments/:adjustmentId/member-refunds",
+  authorize("admin", "super_admin"),
+  recordMemberRefund
 );
 
 router.patch(

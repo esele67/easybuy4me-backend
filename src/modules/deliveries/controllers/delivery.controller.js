@@ -6,6 +6,8 @@ import {
   chooseDeliveryMethodSchema,
   recordGoodsReceivedSchema,
   deliveryAdjustmentSchema,
+  memberRefundParamsSchema,
+  recordMemberRefundSchema,
   updateDeliveryFeeSchema,
   assignDeliveryAgentSchema,
   deliveryQuerySchema,
@@ -110,6 +112,28 @@ export const recordDeliveryAdjustment = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: "Supplier adjustment recorded successfully.",
+    data: result,
+  });
+});
+
+export const recordMemberRefund = asyncHandler(async (req, res) => {
+  const { id, adjustmentId } = validate(
+    memberRefundParamsSchema,
+    req.params
+  );
+
+  const data = validate(recordMemberRefundSchema, req.body);
+
+  const result = await deliveryService.recordMemberRefund(
+    id,
+    adjustmentId,
+    data,
+    req.user
+  );
+
+  res.json({
+    success: true,
+    message: "Member refund recorded successfully.",
     data: result,
   });
 });
