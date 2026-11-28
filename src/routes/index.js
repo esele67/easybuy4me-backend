@@ -5,7 +5,7 @@ import userRoutes from "../modules/users/routes/user.routes.js";
 import productRoutes from "../modules/products/routes/product.routes.js";
 import purchasingGroupRoutes from "../modules/purchasing-groups/routes/purchasing-group.routes.js";
 import groupMemberRoutes from "../modules/group-members/routes/group-member.routes.js";
-
+import contributionRoutes from "../modules/contributions/routes/contribution.routes.js";
 
 const router = Router();
 
@@ -22,5 +22,6 @@ router.use("/users", userRoutes);
 router.use("/products", productRoutes);
 router.use("/purchasing-groups", purchasingGroupRoutes);
 router.use("/group-members", groupMemberRoutes);
+router.use("/contributions", contributionRoutes);
 
 export default router;
