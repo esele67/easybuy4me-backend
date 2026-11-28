@@ -1,4 +1,3 @@
-
 import { DataTypes } from "sequelize";
 import sequelize from "../config/database.js";
 
@@ -628,6 +627,50 @@ export const Delivery = sequelize.define("Delivery", {
   ]
 });
 
+export const DeliveryAdjustment = sequelize.define("DeliveryAdjustment", {
+  id,
+  delivery_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  type: {
+    type: DataTypes.ENUM(
+      "replacement_for_damaged",
+      "replacement_for_missing",
+      "refund_for_damaged",
+      "refund_for_missing"
+    ),
+    allowNull: false
+  },
+  quantity: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: false
+  },
+  refund_amount: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  supplier_reference: {
+    type: DataTypes.STRING(100),
+    allowNull: true
+  },
+  notes: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  recorded_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  }
+}, {
+  ...defineOptions("delivery_adjustments"),
+  indexes: [
+    { fields: ["delivery_id", "type"] },
+    { fields: ["recorded_by"] }
+  ]
+});
+
 // 10. WITHDRAWAL REQUESTS
 export const WithdrawalRequest = sequelize.define("WithdrawalRequest", {
   id,
@@ -903,6 +946,27 @@ GroupMember.hasMany(Delivery, {
 Delivery.belongsTo(GroupMember, {
   foreignKey: "group_member_id",
   as: "groupMember"
+});
+
+// Delivery adjustments
+Delivery.hasMany(DeliveryAdjustment, {
+  foreignKey: "delivery_id",
+  as: "adjustments"
+});
+
+DeliveryAdjustment.belongsTo(Delivery, {
+  foreignKey: "delivery_id",
+  as: "delivery"
+});
+
+User.hasMany(DeliveryAdjustment, {
+  foreignKey: "recorded_by",
+  as: "recordedDeliveryAdjustments"
+});
+
+DeliveryAdjustment.belongsTo(User, {
+  foreignKey: "recorded_by",
+  as: "recordedBy"
 });
 
 // Withdrawal refunds
