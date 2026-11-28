@@ -7,6 +7,7 @@ import {
   withdrawalQuerySchema,
   withdrawalDecisionSchema,
   replacementJoinSchema,
+  extendReplacementSchema,
 } from "../validators/withdrawal.validator.js";
 
 import * as withdrawalService from "../services/withdrawal.service.js";
@@ -107,5 +108,35 @@ export const joinAsReplacement = asyncHandler(async (req, res) => {
     success: true,
     message: "You have successfully joined as a replacement member.",
     data: result,
+  });
+});
+
+export const getOverdueWithdrawals = asyncHandler(async (req, res) => {
+  const query = validate(withdrawalQuerySchema, req.query);
+
+  const result = await withdrawalService.listOverdueWithdrawals(query);
+
+  res.json({
+    success: true,
+    message: "Overdue replacement requests retrieved successfully.",
+    data: result,
+  });
+});
+
+export const extendReplacementDeadline = asyncHandler(async (req, res) => {
+  const { id } = validate(withdrawalIdSchema, req.params);
+  const data = validate(extendReplacementSchema, req.body);
+
+  const withdrawal = await withdrawalService.extendReplacementDeadline(
+    id,
+    data.extension_days,
+    data.extension_note,
+    req.user
+  );
+
+  res.json({
+    success: true,
+    message: "Replacement deadline extended successfully.",
+    data: { withdrawal },
   });
 });

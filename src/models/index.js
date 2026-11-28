@@ -293,8 +293,21 @@ export const PurchasingGroup = sequelize.define("PurchasingGroup", {
   expected_delivery_date: {
     type: DataTypes.DATEONLY,
     allowNull: true
+  },
+  cancellation_reason: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  cancelled_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  cancelled_at: {
+    type: DataTypes.DATE,
+    allowNull: true
   }
-}, {
+},
+{
   ...defineOptions("purchasing_groups"),
   indexes: [
     { fields: ["product_id", "status"] },

@@ -3,9 +3,14 @@ import { Op } from "sequelize";
 import Decimal from "decimal.js";
 
 import {
+  sequelize,
   PurchasingGroup,
   Product,
   User,
+  GroupMember,
+  Contribution,
+  WithdrawalRequest,
+  Order,
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
@@ -152,4 +157,196 @@ export async function getPurchasingGroup(groupId) {
   }
 
   return group;
+}
+
+export async function cancelPurchasingGroup(
+  groupId,
+  reason,
+  adminUser
+) {
+  return sequelize.transaction(async (transaction) => {
+    const group = await PurchasingGroup.findByPk(groupId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!group) {
+      throw new ApiError(404, "Purchasing group not found.");
+    }
+
+    if (group.status !== "open") {
+      throw new ApiError(
+        400,
+        "Only open purchasing groups can be cancelled through this process."
+      );
+    }
+
+    // An existing supplier order requires a separate cancellation
+    // and supplier reconciliation process.
+    const existingOrder = await Order.findOne({
+      where: { group_id: group.id },
+      transaction,
+    });
+
+    if (existingOrder) {
+      throw new ApiError(
+        400,
+        "This group already has a supplier order. Use the order cancellation and reconciliation process."
+      );
+    }
+
+    const members = await GroupMember.findAll({
+      where: { group_id: group.id },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    const memberIds = members.map((member) => member.id);
+    const now = new Date();
+
+    const refundBalances = new Map();
+
+    for (const member of members) {
+      refundBalances.set(member.id, {
+        payments: new Decimal(0),
+        refunds: new Decimal(0),
+      });
+    }
+
+    // Calculate balances from confirmed financial records only.
+    if (memberIds.length > 0) {
+      const financialRecords = await Contribution.findAll({
+        where: {
+          group_member_id: { [Op.in]: memberIds },
+          status: "confirmed",
+          type: { [Op.in]: ["payment", "refund"] },
+        },
+        attributes: ["group_member_id", "type", "amount"],
+        transaction,
+      });
+
+      for (const record of financialRecords) {
+        const balance = refundBalances.get(record.group_member_id);
+
+        if (!balance) continue;
+
+        if (record.type === "payment") {
+          balance.payments = balance.payments.plus(record.amount);
+        } else {
+          balance.refunds = balance.refunds.plus(record.amount);
+        }
+      }
+
+      // Reject pending payment submissions. They are not money received.
+      await Contribution.update(
+        {
+          status: "rejected",
+          rejection_reason:
+            "The purchasing group was cancelled before payment verification.",
+        },
+        {
+          where: {
+            group_member_id: { [Op.in]: memberIds },
+            type: "payment",
+            status: "pending",
+          },
+          transaction,
+        }
+      );
+
+      // Resolve outstanding withdrawal requests.
+      const outstandingWithdrawals =
+        await WithdrawalRequest.findAll({
+          where: {
+            group_member_id: { [Op.in]: memberIds },
+            status: {
+              [Op.in]: ["requested", "awaiting_replacement"],
+            },
+          },
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+
+      for (const withdrawal of outstandingWithdrawals) {
+        const cancellationNote =
+          `Withdrawal closed because purchasing group #${group.id} was cancelled.`;
+
+        await withdrawal.update(
+          {
+            status: "cancelled",
+            decided_by: adminUser.id,
+            decided_at: now,
+            decision_note: [
+              withdrawal.decision_note,
+              cancellationNote,
+            ]
+              .filter(Boolean)
+              .join("\n")
+              .slice(0, 500),
+          },
+          { transaction }
+        );
+      }
+
+      // Close every membership that was still active or withdrawing.
+      await GroupMember.update(
+        {
+          status: "withdrawn",
+          left_at: now,
+        },
+        {
+          where: {
+            group_id: group.id,
+            status: { [Op.in]: ["active", "withdrawing"] },
+          },
+          transaction,
+        }
+      );
+    }
+
+    await group.update(
+      {
+        status: "cancelled",
+        cancellation_reason: reason,
+        cancelled_by: adminUser.id,
+        cancelled_at: now,
+      },
+      { transaction }
+    );
+
+    // Include every membership, including previously withdrawn
+    // members, so their existing confirmed funds are not overlooked.
+    const refundSummary = members.map((member) => {
+      const balance = refundBalances.get(member.id);
+
+      const refundableBalance = Decimal.max(
+        balance.payments.minus(balance.refunds),
+        0
+      );
+
+      return {
+        group_member_id: member.id,
+        user_id: member.user_id,
+        full_name: member.full_name,
+        phone: member.phone,
+        previous_membership_status: member.status,
+        confirmed_payments: balance.payments.toFixed(2),
+        confirmed_refunds: balance.refunds.toFixed(2),
+        refundable_balance: refundableBalance.toFixed(2),
+      };
+    });
+
+    const totalRefundable = refundSummary.reduce(
+      (total, member) =>
+        total.plus(member.refundable_balance),
+      new Decimal(0)
+    );
+
+    return {
+      group,
+      refundSummary,
+      totalRefundable: totalRefundable.toFixed(2),
+      refundStatus: "not_processed",
+    };
+  });
 }

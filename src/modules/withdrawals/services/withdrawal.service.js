@@ -508,3 +508,141 @@ export async function joinAsReplacement(
     };
   });
 }
+
+export async function listOverdueWithdrawals(query) {
+  const { page, limit } = query;
+  const now = new Date();
+
+  const { count, rows } = await WithdrawalRequest.findAndCountAll({
+    where: {
+      status: "awaiting_replacement",
+      replacement_deadline: {
+        [Op.lt]: now,
+      },
+    },
+    include: [
+      {
+        model: GroupMember,
+        as: "groupMember",
+        include: [
+          {
+            model: PurchasingGroup,
+            as: "group",
+            attributes: ["id", "name", "status", "replacement_period_days"],
+          },
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "full_name", "email", "phone"],
+          },
+        ],
+      },
+      {
+        model: User,
+        as: "decidedBy",
+        attributes: ["id", "full_name", "email"],
+      },
+    ],
+    order: [["replacement_deadline", "ASC"]],
+    limit,
+    offset: (page - 1) * limit,
+    distinct: true,
+  });
+
+  return {
+    withdrawals: rows,
+    pagination: {
+      page,
+      limit,
+      total: count,
+      totalPages: Math.ceil(count / limit),
+    },
+  };
+}
+
+export async function extendReplacementDeadline(
+  withdrawalId,
+  extensionDays,
+  extensionNote,
+  adminUser
+) {
+  return sequelize.transaction(async (transaction) => {
+    const withdrawal = await WithdrawalRequest.findByPk(withdrawalId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!withdrawal) {
+      throw new ApiError(404, "Withdrawal request not found.");
+    }
+
+    if (withdrawal.status !== "awaiting_replacement") {
+      throw new ApiError(
+        400,
+        "Only withdrawals awaiting replacement can be extended."
+      );
+    }
+
+    if (!withdrawal.replacement_deadline) {
+      throw new ApiError(
+        400,
+        "This withdrawal does not have a replacement deadline."
+      );
+    }
+
+    if (new Date(withdrawal.replacement_deadline) >= new Date()) {
+      throw new ApiError(
+        400,
+        "This replacement deadline has not expired yet."
+      );
+    }
+
+    const membership = await GroupMember.findByPk(
+      withdrawal.group_member_id,
+      {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      }
+    );
+
+    if (!membership || membership.status !== "withdrawing") {
+      throw new ApiError(
+        400,
+        "The original membership is not awaiting replacement."
+      );
+    }
+
+    const group = await PurchasingGroup.findByPk(membership.group_id, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!group || group.status !== "open") {
+      throw new ApiError(
+        400,
+        "The purchasing group is no longer open."
+      );
+    }
+
+    const newDeadline = new Date();
+    newDeadline.setDate(newDeadline.getDate() + extensionDays);
+
+    const extensionRecord =
+      `Replacement period extended by ${extensionDays} day(s) by admin ${adminUser.id}.` +
+      (extensionNote ? ` Reason: ${extensionNote}` : "");
+
+    const previousNote = withdrawal.decision_note || "";
+
+    await withdrawal.update(
+      {
+        replacement_deadline: newDeadline,
+        decision_note: [previousNote, extensionRecord]
+          .filter(Boolean)
+          .join("\n"),
+      },
+      { transaction }
+    );
+
+    return withdrawal;
+  });
+}

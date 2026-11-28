@@ -58,3 +58,31 @@ export const getPurchasingGroup = asyncHandler(async (req, res) => {
     data: { group },
   });
 });
+
+export const cancelPurchasingGroup = asyncHandler(async (req, res) => {
+  const { id } = validate(purchasingGroupIdSchema, req.params);
+
+  const reason =
+    typeof req.body?.reason === "string"
+      ? req.body.reason.trim()
+      : "";
+
+  if (reason.length < 5 || reason.length > 500) {
+    throw new ApiError(
+      400,
+      "Cancellation reason must be between 5 and 500 characters."
+    );
+  }
+
+  const result = await groupService.cancelPurchasingGroup(
+    id,
+    reason,
+    req.user
+  );
+
+  res.json({
+    success: true,
+    message: "Purchasing group cancelled successfully.",
+    data: result,
+  });
+});

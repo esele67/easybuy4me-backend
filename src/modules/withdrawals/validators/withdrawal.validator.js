@@ -32,3 +32,8 @@ export const replacementJoinSchema = z.object({
     error: "You must accept the group terms to join as a replacement.",
   }),
 });
+
+export const extendReplacementSchema = z.object({
+  extension_days: z.coerce.number().int().min(1).max(30),
+  extension_note: z.string().trim().max(1000).optional().nullable(),
+});
