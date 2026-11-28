@@ -275,6 +275,20 @@ export async function verifyContribution(contributionId, adminUser) {
       throw new ApiError(404, "Group membership not found.");
     }
 
+    if (contribution.type !== "payment") {
+      throw new ApiError(
+        400,
+        "Only payment contributions can be verified here."
+      );
+    }
+
+    if (membership.status !== "active") {
+      throw new ApiError(
+        400,
+        "Payments cannot be verified for an inactive membership."
+      );
+    }
+
     const confirmedPayments = await Contribution.findAll({
       where: {
         group_member_id: membership.id,
@@ -313,7 +327,6 @@ export async function verifyContribution(contributionId, adminUser) {
     return contribution;
   });
 }
-
 
 export async function rejectContribution(
   contributionId,

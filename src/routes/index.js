@@ -8,6 +8,7 @@ import groupMemberRoutes from "../modules/group-members/routes/group-member.rout
 import contributionRoutes from "../modules/contributions/routes/contribution.routes.js";
 import orderRoutes from "../modules/orders/routes/order.routes.js";
 import deliveryRoutes from "../modules/deliveries/routes/delivery.routes.js";
+import withdrawalRoutes from "../modules/withdrawals/routes/withdrawal.routes.js";
 
 const router = Router();
 
@@ -27,5 +28,6 @@ router.use("/group-members", groupMemberRoutes);
 router.use("/contributions", contributionRoutes);
 router.use("/orders", orderRoutes);
 router.use("/deliveries", deliveryRoutes);
+router.use("/withdrawals", withdrawalRoutes);
 
 export default router;

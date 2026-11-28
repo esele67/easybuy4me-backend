@@ -10,6 +10,7 @@ import {
   Contribution,
   Product,
   User,
+  Delivery,
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
@@ -164,6 +165,28 @@ export async function createOrder(groupId, data, adminUser) {
       { status: "ordered" },
       { transaction }
     );
+
+        // Automatically create one delivery record for each active member.
+    const deliveryRecords = members.map((member) => ({
+      order_id: order.id,
+      group_member_id: member.id,
+      quantity_expected: member.quantity,
+      quantity_received: 0,
+      quantity_damaged: 0,
+      quantity_missing: 0,
+      shortfall_resolution: "none",
+      method: "pickup",
+      method_chosen: false,
+      delivery_address: null,
+      recipient_phone: member.phone || null,
+      delivery_fee: "0.00",
+      fee_status: "none",
+      status: "pending",
+    }));
+
+    await Delivery.bulkCreate(deliveryRecords, {
+      transaction,
+    });
 
     return Order.findByPk(order.id, {
       include: orderIncludes,
