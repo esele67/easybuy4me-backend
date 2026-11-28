@@ -9,6 +9,7 @@ import contributionRoutes from "../modules/contributions/routes/contribution.rou
 import orderRoutes from "../modules/orders/routes/order.routes.js";
 import deliveryRoutes from "../modules/deliveries/routes/delivery.routes.js";
 import withdrawalRoutes from "../modules/withdrawals/routes/withdrawal.routes.js";
+import supplierRefundRoutes from "../modules/supplier-refunds/routes/supplier-refund.routes.js";
 
 const router = Router();
 
@@ -29,5 +30,6 @@ router.use("/contributions", contributionRoutes);
 router.use("/orders", orderRoutes);
 router.use("/deliveries", deliveryRoutes);
 router.use("/withdrawals", withdrawalRoutes);
+router.use("/supplier-refunds", supplierRefundRoutes);
 
 export default router;

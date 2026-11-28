@@ -262,10 +262,9 @@ export async function recordDeliveryAdjustment(deliveryId, data, user) {
 
     await delivery.update(
       {
-        shortfall_resolution: hasOutstanding
-          ? "awaiting_supplier"
-          : hasRefund
-            ? "refunded"
+        shortfall_resolution:
+          hasOutstanding || hasRefund
+            ? "awaiting_supplier"
             : "none",
       },
       { transaction }

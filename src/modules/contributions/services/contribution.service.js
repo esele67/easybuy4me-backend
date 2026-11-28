@@ -160,10 +160,9 @@ export async function getMyContributions(userId, query) {
     };
   }
 
-  const where = {
-    group_member_id: { [Op.in]: membershipIds },
-    type: "payment",
-  };
+const where = {
+  group_member_id: { [Op.in]: membershipIds },
+};
 
   if (query.status) {
     where.status = query.status;

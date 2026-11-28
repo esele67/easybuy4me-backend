@@ -684,6 +684,55 @@ export const DeliveryAdjustment = sequelize.define("DeliveryAdjustment", {
   ]
 });
 
+// SUPPLIER REFUNDS
+export const SupplierRefund = sequelize.define("SupplierRefund", {
+  id,
+  order_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  delivery_adjustment_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  amount: {
+    ...money,
+    allowNull: false
+  },
+  method: {
+    type: DataTypes.ENUM(
+      "bank_transfer",
+      "cash",
+      "pos",
+      "other"
+    ),
+    allowNull: false
+  },
+  reference: {
+    type: DataTypes.STRING(100),
+    allowNull: true
+  },
+  received_at: {
+    type: DataTypes.DATE,
+    allowNull: false
+  },
+  notes: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  recorded_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  }
+}, {
+  ...defineOptions("supplier_refunds"),
+  indexes: [
+    { fields: ["order_id"] },
+    { fields: ["delivery_adjustment_id"] },
+    { fields: ["recorded_by"] }
+  ]
+});
+
 // 10. WITHDRAWAL REQUESTS
 export const WithdrawalRequest = sequelize.define("WithdrawalRequest", {
   id,
@@ -982,6 +1031,37 @@ DeliveryAdjustment.belongsTo(User, {
   as: "recordedBy"
 });
 
+// Supplier refunds
+Order.hasMany(SupplierRefund, {
+  foreignKey: "order_id",
+  as: "supplierRefunds"
+});
+
+SupplierRefund.belongsTo(Order, {
+  foreignKey: "order_id",
+  as: "order"
+});
+
+DeliveryAdjustment.hasMany(SupplierRefund, {
+  foreignKey: "delivery_adjustment_id",
+  as: "supplierRefunds"
+});
+
+SupplierRefund.belongsTo(DeliveryAdjustment, {
+  foreignKey: "delivery_adjustment_id",
+  as: "deliveryAdjustment"
+});
+
+User.hasMany(SupplierRefund, {
+  foreignKey: "recorded_by",
+  as: "recordedSupplierRefunds"
+});
+
+SupplierRefund.belongsTo(User, {
+  foreignKey: "recorded_by",
+  as: "recordedBy"
+});
+
 // Withdrawal refunds
 WithdrawalRequest.hasMany(Contribution, {
   foreignKey: "withdrawal_request_id",
@@ -1007,5 +1087,7 @@ export default {
   Contribution,
   Order,
   Delivery,
+  DeliveryAdjustment,
+  SupplierRefund,
   WithdrawalRequest
 };
