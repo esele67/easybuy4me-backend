@@ -11,6 +11,7 @@ import deliveryRoutes from "../modules/deliveries/routes/delivery.routes.js";
 import withdrawalRoutes from "../modules/withdrawals/routes/withdrawal.routes.js";
 import supplierRefundRoutes from "../modules/supplier-refunds/routes/supplier-refund.routes.js";
 import reconciliationRoutes from "../modules/reconciliations/routes/reconciliation.routes.js";
+import uploadRoutes from "../modules/uploads/routes/upload.routes.js";
 
 
 const router = Router();
@@ -34,5 +35,6 @@ router.use("/deliveries", deliveryRoutes);
 router.use("/withdrawals", withdrawalRoutes);
 router.use("/supplier-refunds", supplierRefundRoutes);
 router.use("/reconciliations", reconciliationRoutes);
+router.use("/uploads", uploadRoutes);
 
 export default router;

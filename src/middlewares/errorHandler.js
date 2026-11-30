@@ -13,6 +13,17 @@ export default function errorHandler(err, req, res, next) {
     message = err.errors?.[0]?.message || "Invalid data provided";
   }
 
+  // Handle Multer file upload errors
+  if (err.name === "MulterError") {
+    statusCode = 400;
+
+    if (err.code === "LIMIT_FILE_SIZE") {
+      message = "File size must not exceed 5MB";
+    } else {
+      message = err.message || "File upload failed";
+    }
+  }
+
   if (statusCode >= 500) {
     console.error(err);
     message = "An unexpected error occurred";
