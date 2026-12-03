@@ -1,10 +1,16 @@
-
 import { Sequelize } from "sequelize";
 import { env } from "./env.js";
 import fs from "fs";
 import path from "path";
 
-const certificatePath = path.resolve(process.cwd(), env.CA);
+const dialectOptions = env.CA
+  ? {
+      ssl: {
+        ca: fs.readFileSync(path.resolve(process.cwd(), env.CA)),
+        rejectUnauthorized: true,
+      },
+    }
+  : {};
 
 const sequelize = new Sequelize(
   env.DB_NAME,
@@ -16,12 +22,7 @@ const sequelize = new Sequelize(
     dialect: "mysql",
     logging: env.NODE_ENV === "development" ? console.log : false,
 
-    dialectOptions: {
-      ssl: {
-        ca: fs.readFileSync(certificatePath),
-        rejectUnauthorized: true,
-      },
-    },
+    dialectOptions,
 
     pool: {
       max: 10,
