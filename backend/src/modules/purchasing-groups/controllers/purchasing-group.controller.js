@@ -1,4 +1,3 @@
-
 import asyncHandler from "../../../utils/asyncHandler.js";
 import ApiError from "../../../utils/ApiError.js";
 
@@ -38,7 +37,10 @@ export const createPurchasingGroup = asyncHandler(async (req, res) => {
 export const getPurchasingGroups = asyncHandler(async (req, res) => {
   const query = validate(purchasingGroupQuerySchema, req.query);
 
-  const result = await groupService.listPurchasingGroups(query);
+  const result = await groupService.listPurchasingGroups(
+    query,
+    req.user
+  );
 
   res.json({
     success: true,

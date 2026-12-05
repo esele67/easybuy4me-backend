@@ -16,12 +16,7 @@ const deliveryIncludes = [
   {
     model: GroupMember,
     as: "groupMember",
-    include: [
-      {
-        model: PurchasingGroup,
-        as: "group",
-      },
-    ],
+    include: [{ model: PurchasingGroup, as: "group" }],
   },
   {
     model: Order,
@@ -37,6 +32,11 @@ const deliveryIncludes = [
         attributes: ["id", "full_name", "email"],
       },
     ],
+  },
+  {
+    model: User,
+    as: "agent",
+    attributes: ["id", "full_name", "email", "phone"],
   },
 ];
 

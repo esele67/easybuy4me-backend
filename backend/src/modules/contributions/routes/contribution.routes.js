@@ -1,11 +1,11 @@
-
 import { Router } from "express";
 import {
   submitContribution,
   getMyContributions,
   getPendingContributions,
+  getGroupContributions,
   verifyContribution,
-  rejectContribution
+  rejectContribution,
 } from "../controllers/contribution.controller.js";
 
 import authenticate from "../../../middlewares/authenticate.js";
@@ -23,6 +23,12 @@ router.get(
   "/pending",
   authorize("admin", "super_admin"),
   getPendingContributions
+);
+
+router.get(
+  "/groups/:groupId",
+  authorize("admin", "super_admin"),
+  getGroupContributions
 );
 
 router.patch(

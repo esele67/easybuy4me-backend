@@ -1,0 +1,127 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import authService from "../services/authService";
+import { setRefreshHandler } from "../services/api";
+import tokenStorage from "../services/tokenStorage";
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const saveSession = useCallback((data, remember) => {
+    tokenStorage.save(data, remember);
+    if (data.user) setUser(data.user);
+  }, []);
+
+  const clearSession = useCallback(() => {
+    tokenStorage.clear();
+    setUser(null);
+  }, []);
+
+  const login = async (credentials, remember = true) => {
+    const response = await authService.login(credentials);
+    saveSession(response.data, remember);
+    return response.data.user;
+  };
+
+  const register = async (userData) => {
+    const response = await authService.register(userData);
+    saveSession(response.data, true);
+    return response.data.user;
+  };
+
+  const logout = async () => {
+    try {
+      if (tokenStorage.get("accessToken")) {
+        await authService.logout();
+      }
+    } catch (error) {
+      console.error("Logout request failed:", error.message);
+    } finally {
+      clearSession();
+    }
+  };
+
+  const refreshSession = useCallback(async () => {
+    const refreshToken = tokenStorage.get("refreshToken");
+
+    if (!refreshToken) {
+      clearSession();
+      return false;
+    }
+
+    try {
+      const response = await authService.refreshToken(refreshToken);
+      saveSession(response.data);
+      return true;
+    } catch (error) {
+      // Keep the session if the failure is only a network or server problem
+      if ([400, 401, 403].includes(error.response?.status)) {
+        clearSession();
+      }
+      return false;
+    }
+  }, [saveSession, clearSession]);
+
+  useEffect(() => {
+    setRefreshHandler(refreshSession);
+    return () => setRefreshHandler(null);
+  }, [refreshSession]);
+
+  useEffect(() => {
+    const initializeAuth = async () => {
+      if (
+        !tokenStorage.get("accessToken") &&
+        !tokenStorage.get("refreshToken")
+      ) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const response = await authService.getCurrentUser();
+        setUser(response.data.user);
+      } catch (error) {
+        if ([401, 403].includes(error.response?.status)) {
+          clearSession();
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    initializeAuth();
+  }, [clearSession]);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        isAuthenticated: Boolean(user),
+        login,
+        register,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error("useAuth must be used inside AuthProvider");
+  }
+
+  return context;
+}

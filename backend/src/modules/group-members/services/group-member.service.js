@@ -105,12 +105,19 @@ export async function joinGroup(groupId, data, currentUser) {
   });
 }
 
-export async function listGroupMembers(groupId) {
+export async function listGroupMembers(groupId, currentUser) {
+  const role = String(currentUser?.role || "")
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+
+  const isAdmin = [
+    "admin",
+    "administrator",
+    "super_admin",
+  ].includes(role);
+
   const group = await PurchasingGroup.findOne({
-    where: {
-      id: groupId,
-      visibility: "everyone",
-    },
+    where: { id: groupId, visibility: "everyone" },
     attributes: ["id", "name", "target_quantity", "status"],
   });
 
@@ -118,25 +125,43 @@ export async function listGroupMembers(groupId) {
     throw new ApiError(404, "Purchasing group not found.");
   }
 
+  const memberWhere = {
+    group_id: groupId,
+  };
+
+  // Non-admins only see current members. Admins also see withdrawn history.
+  if (!isAdmin) {
+    memberWhere.status = {
+      [Op.in]: ["active", "withdrawing"],
+    };
+  }
+
+  const memberAttributes = [
+    "id",
+    "full_name",
+    "quantity",
+    "amount_due",
+    "status",
+    "joined_at",
+  ];
+
+  // Sensitive fields are only exposed to admins.
+  if (isAdmin) {
+    memberAttributes.push("user_id", "phone", "left_at");
+  }
+
   const members = await GroupMember.findAll({
-    where: {
-      group_id: groupId,
-      status: {
-        [Op.in]: ["active", "withdrawing"],
-      },
-    },
-    attributes: [
-      "id",
-      "full_name",
-      "quantity",
-      "amount_due",
-      "status",
-      "joined_at",
-    ],
+    where: memberWhere,
+    attributes: memberAttributes,
     order: [["joined_at", "ASC"]],
   });
 
-  const reservedQuantity = members.reduce(
+  // Withdrawn members do not reserve units.
+  const activeMembers = members.filter((member) =>
+    ["active", "withdrawing"].includes(member.status)
+  );
+
+  const reservedQuantity = activeMembers.reduce(
     (total, member) => total + Number(member.quantity),
     0
   );
@@ -152,6 +177,10 @@ export async function listGroupMembers(groupId) {
         0
       ),
       total_members: members.length,
+      active_members: activeMembers.length,
+      withdrawn_members: members.filter(
+        (member) => member.status === "withdrawn"
+      ).length,
     },
   };
 }

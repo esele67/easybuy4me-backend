@@ -1,4 +1,3 @@
-
 import { Op } from "sequelize";
 import Decimal from "decimal.js";
 
@@ -79,18 +78,26 @@ export async function createPurchasingGroup(data, currentUser) {
   return getPurchasingGroup(group.id);
 }
 
-export async function listPurchasingGroups(query) {
+export async function listPurchasingGroups(query, currentUser) {
   const page = query.page || 1;
   const limit = query.limit || 20;
 
-  const where = {
-    visibility: "everyone",
-  };
+  const role = String(currentUser?.role || "")
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
 
-  if (query.status) {
+  const isAdmin = ["admin", "administrator", "super_admin"].includes(role);
+
+  const where = {};
+
+  if (!isAdmin) {
+    // Public/non-admin users only see publicly visible groups,
+    // defaulting to open ones.
+    where.visibility = "everyone";
+    where.status = query.status || "open";
+  } else if (query.status) {
+    // Admins see every group unless they filter by status.
     where.status = query.status;
-  } else {
-    where.status = "open";
   }
 
   if (query.product_id) {

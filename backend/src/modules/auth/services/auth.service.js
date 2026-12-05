@@ -11,7 +11,7 @@ const REFRESH_TOKEN_EXPIRY = "7d";
 function generateTokens(user) {
   const payload = {
     sub: String(user.id),
-    role: user.role
+    role: user.role,
   };
 
   return {
@@ -24,7 +24,7 @@ function generateTokens(user) {
       { ...payload, type: "refresh" },
       env.JWT_REFRESH_SECRET,
       { expiresIn: REFRESH_TOKEN_EXPIRY }
-    )
+    ),
   };
 }
 
@@ -36,13 +36,13 @@ function publicUser(user) {
     phone: user.phone,
     role: user.role,
     status: user.status,
-    created_at: user.created_at
+    created_at: user.created_at,
   };
 }
 
 export async function register(data) {
   const existing = await User.findOne({
-    where: { email: data.email.trim().toLowerCase() }
+    where: { email: data.email.trim().toLowerCase() },
   });
 
   if (existing) {
@@ -51,7 +51,7 @@ export async function register(data) {
 
   if (data.phone) {
     const existingPhone = await User.findOne({
-      where: { phone: data.phone.trim() }
+      where: { phone: data.phone.trim() },
     });
 
     if (existingPhone) {
@@ -66,18 +66,18 @@ export async function register(data) {
     email: data.email.trim().toLowerCase(),
     phone: data.phone?.trim() || null,
     password_hash,
-    role: "member"
+    role: "member",
   });
 
   return {
     user: publicUser(user),
-    ...generateTokens(user)
+    ...generateTokens(user),
   };
 }
 
 export async function login(data) {
   const user = await User.unscoped().findOne({
-    where: { email: data.email.trim().toLowerCase() }
+    where: { email: data.email.trim().toLowerCase() },
   });
 
   if (!user) {
@@ -99,7 +99,7 @@ export async function login(data) {
 
   return {
     user: publicUser(user),
-    ...generateTokens(user)
+    ...generateTokens(user),
   };
 }
 
@@ -124,7 +124,7 @@ export async function refresh(refreshToken) {
 
   return {
     user: publicUser(user),
-    ...generateTokens(user)
+    ...generateTokens(user),
   };
 }
 

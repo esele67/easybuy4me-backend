@@ -1,3 +1,4 @@
+
 import { z } from "zod";
 
 const roles = [
@@ -15,4 +16,20 @@ export const updateRoleSchema = z.object({
 
 export const updateStatusSchema = z.object({
   status: z.enum(["active", "suspended"]),
+});
+
+// Roles available when creating users through the admin dashboard.
+// Super admins can create admins, but nobody can create another
+// super admin through this endpoint.
+export const createUserSchema = z.object({
+  full_name: z.string().trim().min(2, "Full name is required"),
+  email: z.string().trim().email("Enter a valid email address"),
+  phone: z.string().trim().optional().or(z.literal("")),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+  role: z.enum([
+    "member",
+    "group_leader",
+    "admin",
+    "delivery_agent",
+  ]),
 });

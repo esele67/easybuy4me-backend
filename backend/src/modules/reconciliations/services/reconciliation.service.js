@@ -10,7 +10,6 @@ import {
   Contribution,
   Delivery,
   DeliveryAdjustment,
-  SupplierRefund,
   OrderReconciliation,
 } from "../../../models/index.js";
 
@@ -91,11 +90,6 @@ async function buildReconciliationData(orderId, options = {}) {
 
   const deliveryIds = deliveries.map((delivery) => delivery.id);
 
-  const supplierRefunds = await SupplierRefund.findAll({
-    where: { order_id: order.id },
-    ...queryOptions,
-  });
-
   const adjustments = deliveryIds.length
     ? await DeliveryAdjustment.findAll({
         where: {
@@ -110,8 +104,7 @@ async function buildReconciliationData(orderId, options = {}) {
   const confirmedMemberPayments = sumAmounts(payments);
   const confirmedMemberRefunds = sumAmounts(memberRefunds);
 
-  // Calculate approved member refunds and actual refunds
-  // already recorded against each delivery adjustment.
+  // Track actual refunds against their approved delivery adjustments.
   const memberRefundsByAdjustment = new Map();
 
   for (const refund of memberRefunds) {
@@ -159,9 +152,8 @@ async function buildReconciliationData(orderId, options = {}) {
     new Decimal(0)
   );
 
-  // Actual supplier cost and supplier refunds received.
+  // Actual cost paid by EasyBuy4Me for the order.
   const actualSupplierCost = money(order.actual_total_cost);
-  const supplierRefundsReceived = sumAmounts(supplierRefunds);
 
   // Delivery fees remain separate from group profit.
   const paidDeliveries = deliveries.filter(
@@ -182,58 +174,16 @@ async function buildReconciliationData(orderId, options = {}) {
     "delivery_fee"
   );
 
-  // Calculate supplier refunds expected but not yet received.
-  const expectedSupplierRefunds = sumAmounts(
-    adjustments,
-    "refund_amount"
-  );
-
-  const supplierRefundsByAdjustment = new Map();
-
-  for (const refund of supplierRefunds) {
-    if (!refund.delivery_adjustment_id) continue;
-
-    const key = String(refund.delivery_adjustment_id);
-
-    supplierRefundsByAdjustment.set(
-      key,
-      (supplierRefundsByAdjustment.get(key) || new Decimal(0))
-        .plus(refund.amount)
-    );
-  }
-
-  let outstandingExpectedSupplierRefunds = new Decimal(0);
-
-  for (const adjustment of adjustments) {
-    const expected = money(adjustment.refund_amount);
-
-    const received =
-      supplierRefundsByAdjustment.get(String(adjustment.id)) ||
-      new Decimal(0);
-
-    const outstanding = Decimal.max(
-      expected.minus(received),
-      0
-    );
-
-    outstandingExpectedSupplierRefunds =
-      outstandingExpectedSupplierRefunds.plus(outstanding);
-  }
-
   // Main group financial position.
-  const netSupplierCost = actualSupplierCost.minus(
-    supplierRefundsReceived
-  );
-
   const groupBalance = confirmedMemberPayments
     .minus(confirmedMemberRefunds)
-    .minus(netSupplierCost);
+    .minus(actualSupplierCost);
 
   const groupSurplus = Decimal.max(groupBalance, 0);
 
   const groupShortfall = Decimal.max(groupBalance.negated(), 0);
 
-  // Surplus available after approved member refund obligations.
+  // Surplus remaining after approved but unpaid member refunds.
   const distributableSurplus = Decimal.max(
     groupSurplus.minus(memberRefundsOutstanding),
     0
@@ -255,22 +205,21 @@ async function buildReconciliationData(orderId, options = {}) {
 
     member_refund_obligations: {
       approved_total: approvedMemberRefunds.toFixed(2),
+
       actually_refunded: sumAmounts(
         memberRefundObligations,
         "refunded_amount"
       ).toFixed(2),
+
       outstanding: memberRefundsOutstanding.toFixed(2),
+
       adjustments: memberRefundObligations,
     },
-
-    supplier_refunds: supplierRefunds.map(serialize),
 
     delivery_fees: {
       collected: paidDeliveries.map(serialize),
       outstanding: unpaidDeliveries.map(serialize),
     },
-
-    supplier_refund_adjustments: adjustments.map(serialize),
 
     calculation: {
       confirmed_member_payments:
@@ -288,12 +237,6 @@ async function buildReconciliationData(orderId, options = {}) {
       actual_supplier_cost:
         actualSupplierCost.toFixed(2),
 
-      supplier_refunds_received:
-        supplierRefundsReceived.toFixed(2),
-
-      net_supplier_cost:
-        netSupplierCost.toFixed(2),
-
       group_balance:
         groupBalance.toFixed(2),
 
@@ -306,12 +249,6 @@ async function buildReconciliationData(orderId, options = {}) {
       distributable_surplus:
         distributableSurplus.toFixed(2),
 
-      expected_supplier_refunds:
-        expectedSupplierRefunds.toFixed(2),
-
-      outstanding_expected_supplier_refunds:
-        outstandingExpectedSupplierRefunds.toFixed(2),
-
       delivery_fees_collected:
         deliveryFeesCollected.toFixed(2),
 
@@ -322,7 +259,6 @@ async function buildReconciliationData(orderId, options = {}) {
     exclusions: [
       "Unconfirmed member payments",
       "Unconfirmed member refunds",
-      "Expected supplier refunds not actually received",
       "Uncollected withdrawal penalties",
       "Withdrawal refund obligations not linked to delivery adjustments",
       "Delivery fees not collected",
@@ -346,9 +282,6 @@ async function buildReconciliationData(orderId, options = {}) {
       actual_supplier_cost:
         actualSupplierCost.toFixed(2),
 
-      supplier_refunds_received:
-        supplierRefundsReceived.toFixed(2),
-
       delivery_fees_collected:
         deliveryFeesCollected.toFixed(2),
 
@@ -362,9 +295,6 @@ async function buildReconciliationData(orderId, options = {}) {
         groupShortfall.toFixed(2),
     },
 
-    outstanding_expected_supplier_refunds:
-      outstandingExpectedSupplierRefunds.toFixed(2),
-
     distributable_surplus:
       distributableSurplus.toFixed(2),
 
@@ -375,7 +305,7 @@ async function buildReconciliationData(orderId, options = {}) {
   };
 }
 
-// Read-only preview. Nothing is saved to the database.
+// Read-only preview.
 export async function previewReconciliation(orderId) {
   return buildReconciliationData(orderId);
 }

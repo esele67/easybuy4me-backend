@@ -1,122 +1,133 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ToastProvider } from "./context/ToastContext";
 
-function App() {
-  const [count, setCount] = useState(0)
+import ProtectedRoute from "./routes/ProtectedRoute";
+import PublicRoute from "./routes/PublicRoute";
+
+import DashboardLayout from "./layouts/DashboardLayout";
+import { LoadingSpinner } from "./components/common";
+
+import Login from "./pages/auth/Login";
+import Register from "./pages/auth/Register";
+
+import AdminDashboard from "./pages/admin/Dashboard";
+import Users from "./pages/admin/Users";
+import Products from "./pages/admin/Products";
+import PurchasingGroups from "./pages/admin/PurchasingGroups";
+import Contributions from "./pages/admin/Contributions";
+import Orders from "./pages/admin/Orders";
+import Deliveries from "./pages/admin/Deliveries";
+import Withdrawals from "./pages/admin/Withdrawals";
+import Reconciliation from "./pages/admin/Reconciliation";
+
+import GroupLeaderDashboard from "./pages/group-leader/Dashboard";
+import MemberDashboard from "./pages/member/Dashboard";
+
+const ROLE_HOME = {
+  admin: "/admin/dashboard",
+  administrator: "/admin/dashboard",
+  super_admin: "/admin/dashboard",
+  group_leader: "/group-leader/dashboard",
+  member: "/member/dashboard",
+};
+
+function DashboardRedirect() {
+  const { user, loading, isAuthenticated, logout } = useAuth();
+
+  if (loading) return <LoadingSpinner fullScreen />;
+
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+
+  const role = String(user?.role || "")
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+
+  if (ROLE_HOME[role]) return <Navigate to={ROLE_HOME[role]} replace />;
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-page p-6 text-center">
+      <h1 className="text-xl font-extrabold text-text">
+        No dashboard available
+      </h1>
+      <p className="max-w-sm text-sm text-text-muted">
+        There is no dashboard for your account role yet.
+      </p>
+      {logout && (
         <button
           type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
+          onClick={() => logout()}
+          className="rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white"
         >
-          Count is {count}
+          Sign out
         </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      )}
+    </div>
+  );
 }
 
-export default App
+function AppRoutes() {
+  return (
+    <Routes>
+      {/* Public routes */}
+      <Route element={<PublicRoute />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+      </Route>
+
+      {/* Redirect users to their respective dashboards */}
+      <Route path="/dashboard" element={<DashboardRedirect />} />
+
+      {/* Admin routes */}
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={["admin", "administrator", "super_admin"]}
+          />
+        }
+      >
+        <Route path="/admin" element={<DashboardLayout />}>
+          <Route path="dashboard" element={<AdminDashboard />} />
+          <Route path="users" element={<Users />} />
+          <Route path="products" element={<Products />} />
+          <Route path="groups" element={<PurchasingGroups />} />
+          <Route path="contributions" element={<Contributions />} />
+          <Route path="orders" element={<Orders />} />
+          <Route path="deliveries" element={<Deliveries />} />
+          <Route path="withdrawals" element={<Withdrawals />} />
+          <Route path="reconciliation" element={<Reconciliation />} />
+        </Route>
+      </Route>
+
+      {/* Group Leader routes */}
+      <Route element={<ProtectedRoute allowedRoles={["group_leader"]} />}>
+        <Route path="/group-leader" element={<DashboardLayout />}>
+          <Route path="dashboard" element={<GroupLeaderDashboard />} />
+        </Route>
+      </Route>
+
+      {/* Member routes */}
+      <Route element={<ProtectedRoute allowedRoles={["member"]} />}>
+        <Route path="/member" element={<DashboardLayout />}>
+          <Route path="dashboard" element={<MemberDashboard />} />
+        </Route>
+      </Route>
+
+      {/* Default routes */}
+      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
+  );
+}

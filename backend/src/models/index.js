@@ -573,7 +573,7 @@ export const Delivery = sequelize.define("Delivery", {
     defaultValue: 0
   },
   shortfall_resolution: {
-    type: DataTypes.ENUM("none", "awaiting_supplier", "refunded"),
+    type: DataTypes.ENUM("none", "awaiting_resolution", "resolved"),
     allowNull: false,
     defaultValue: "none"
   },
@@ -644,6 +644,7 @@ export const Delivery = sequelize.define("Delivery", {
   ]
 });
 
+// DELIVERY ADJUSTMENTS
 export const DeliveryAdjustment = sequelize.define("DeliveryAdjustment", {
   id,
   delivery_id: {
@@ -663,19 +664,10 @@ export const DeliveryAdjustment = sequelize.define("DeliveryAdjustment", {
     type: DataTypes.INTEGER.UNSIGNED,
     allowNull: false
   },
-  refund_amount: {
-    ...money,
-    allowNull: false,
-    defaultValue: 0
-  },
   member_refund_amount: {
     ...money,
     allowNull: false,
     defaultValue: 0
-  },
-  supplier_reference: {
-    type: DataTypes.STRING(100),
-    allowNull: true
   },
   notes: {
     type: DataTypes.STRING(500),
@@ -689,55 +681,6 @@ export const DeliveryAdjustment = sequelize.define("DeliveryAdjustment", {
   ...defineOptions("delivery_adjustments"),
   indexes: [
     { fields: ["delivery_id", "type"] },
-    { fields: ["recorded_by"] }
-  ]
-});
-
-// SUPPLIER REFUNDS
-export const SupplierRefund = sequelize.define("SupplierRefund", {
-  id,
-  order_id: {
-    type: DataTypes.BIGINT.UNSIGNED,
-    allowNull: false
-  },
-  delivery_adjustment_id: {
-    type: DataTypes.BIGINT.UNSIGNED,
-    allowNull: true
-  },
-  amount: {
-    ...money,
-    allowNull: false
-  },
-  method: {
-    type: DataTypes.ENUM(
-      "bank_transfer",
-      "cash",
-      "pos",
-      "other"
-    ),
-    allowNull: false
-  },
-  reference: {
-    type: DataTypes.STRING(100),
-    allowNull: true
-  },
-  received_at: {
-    type: DataTypes.DATE,
-    allowNull: false
-  },
-  notes: {
-    type: DataTypes.STRING(500),
-    allowNull: true
-  },
-  recorded_by: {
-    type: DataTypes.BIGINT.UNSIGNED,
-    allowNull: false
-  }
-}, {
-  ...defineOptions("supplier_refunds"),
-  indexes: [
-    { fields: ["order_id"] },
-    { fields: ["delivery_adjustment_id"] },
     { fields: ["recorded_by"] }
   ]
 });
@@ -766,7 +709,6 @@ export const OrderReconciliation = sequelize.define("OrderReconciliation", {
     defaultValue: 0
   },
   actual_supplier_cost: { ...money, allowNull: false },
-  supplier_refunds_received: { ...money, allowNull: false },
   delivery_fees_collected: { ...money, allowNull: false },
   delivery_fees_outstanding: { ...money, allowNull: false },
   group_surplus: { ...money, allowNull: false },
@@ -1106,37 +1048,6 @@ Contribution.belongsTo(DeliveryAdjustment, {
   as: "deliveryAdjustment"
 });
 
-// Supplier refunds
-Order.hasMany(SupplierRefund, {
-  foreignKey: "order_id",
-  as: "supplierRefunds"
-});
-
-SupplierRefund.belongsTo(Order, {
-  foreignKey: "order_id",
-  as: "order"
-});
-
-DeliveryAdjustment.hasMany(SupplierRefund, {
-  foreignKey: "delivery_adjustment_id",
-  as: "supplierRefunds"
-});
-
-SupplierRefund.belongsTo(DeliveryAdjustment, {
-  foreignKey: "delivery_adjustment_id",
-  as: "deliveryAdjustment"
-});
-
-User.hasMany(SupplierRefund, {
-  foreignKey: "recorded_by",
-  as: "recordedSupplierRefunds"
-});
-
-SupplierRefund.belongsTo(User, {
-  foreignKey: "recorded_by",
-  as: "recordedBy"
-});
-
 // Order reconciliations
 Order.hasMany(OrderReconciliation, {
   foreignKey: "order_id",
@@ -1184,7 +1095,6 @@ export default {
   Order,
   Delivery,
   DeliveryAdjustment,
-  SupplierRefund,
   OrderReconciliation,
   WithdrawalRequest
 };

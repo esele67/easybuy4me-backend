@@ -1,10 +1,13 @@
+
 import {
   listUsers,
+  createUser,
   updateUserRole,
   updateUserStatus,
 } from "../services/user.service.js";
 
 import {
+  createUserSchema,
   updateRoleSchema,
   updateStatusSchema,
 } from "../validators/user.validator.js";
@@ -15,6 +18,18 @@ export async function getUsers(req, res) {
   res.json({
     success: true,
     data: result,
+  });
+}
+
+export async function createNewUser(req, res) {
+  const data = createUserSchema.parse(req.body);
+
+  const user = await createUser(data, req.user);
+
+  res.status(201).json({
+    success: true,
+    message: "User created successfully",
+    data: { user },
   });
 }
 

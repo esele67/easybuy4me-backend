@@ -38,7 +38,10 @@ export const joinGroup = asyncHandler(async (req, res) => {
 export const getGroupMembers = asyncHandler(async (req, res) => {
   const { groupId } = validate(groupIdSchema, req.params);
 
-  const result = await groupMemberService.listGroupMembers(groupId);
+  const result = await groupMemberService.listGroupMembers(
+    groupId,
+    req.user
+  );
 
   res.json({
     success: true,

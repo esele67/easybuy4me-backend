@@ -1,0 +1,59 @@
+@theme static {
+  /* Brand */
+  --color-primary: #8f0304;
+  --color-primary-dark: #6d0203;
+  --color-primary-deep: #2b0708;
+  --color-primary-light: #fbecec;
+
+  /* Dashboard (from mockup) */
+  --color-sidebar: #4a090a;
+  --color-page: #d6d1ce;
+  --color-header: #ded9d6;
+  --color-cream: #f6efe7;
+  --color-blush: #f4d3d1;
+  --color-line: #e2d6d0;
+
+  /* Surfaces */
+  --color-background: #f7f5f4;
+  --color-surface: #ffffff;
+  --color-border: #ebe5e3;
+
+  /* Text */
+  --color-text: #1f1a1a;
+  --color-text-muted: #6b6263;
+
+  /* Feedback */
+  --color-success: #16803c;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-info: #2563eb;
+
+  /* Shape and depth */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+
+  --shadow-sm: 0 1px 2px rgb(43 7 8 / 0.04), 0 2px 8px rgb(43 7 8 / 0.04);
+  --shadow-md: 0 8px 20px rgb(43 7 8 / 0.1);
+  --shadow-xl: 0 24px 60px rgb(43 7 8 / 0.18);
+
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --animate-shimmer: shimmer 1.5s infinite;
+  --animate-fade-up: fade-up 0.25s ease-out;
+
+  @keyframes shimmer {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}

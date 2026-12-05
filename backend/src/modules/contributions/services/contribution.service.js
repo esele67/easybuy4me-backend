@@ -160,9 +160,9 @@ export async function getMyContributions(userId, query) {
     };
   }
 
-const where = {
-  group_member_id: { [Op.in]: membershipIds },
-};
+  const where = {
+    group_member_id: { [Op.in]: membershipIds },
+  };
 
   if (query.status) {
     where.status = query.status;
@@ -364,4 +364,93 @@ export async function rejectContribution(
 
     return contribution;
   });
+}
+
+export async function getGroupContributions(groupId, query) {
+  const page = query.page || 1;
+  const limit = query.limit || 20;
+
+  const group = await PurchasingGroup.findByPk(groupId, {
+    attributes: ["id", "name", "bulk_price"],
+  });
+
+  if (!group) {
+    throw new ApiError(404, "Purchasing group not found.");
+  }
+
+  const memberships = await GroupMember.findAll({
+    where: { group_id: groupId },
+    attributes: ["id"],
+  });
+
+  const membershipIds = memberships.map((membership) => membership.id);
+
+  if (membershipIds.length === 0) {
+    return {
+      group,
+      contributions: [],
+      pagination: {
+        page,
+        limit,
+        total: 0,
+        totalPages: 0,
+      },
+    };
+  }
+
+  const where = {
+    group_member_id: {
+      [Op.in]: membershipIds,
+    },
+  };
+
+  if (query.status) {
+    where.status = query.status;
+  }
+
+  const { rows, count } = await Contribution.findAndCountAll({
+    where,
+    include: [
+      {
+        model: GroupMember,
+        as: "groupMember",
+        attributes: [
+          "id",
+          "user_id",
+          "full_name",
+          "phone",
+          "quantity",
+          "amount_due",
+          "status",
+        ],
+        include: [
+          {
+            model: PurchasingGroup,
+            as: "group",
+            attributes: ["id", "name", "bulk_price"],
+          },
+        ],
+      },
+      {
+        model: User,
+        as: "submitter",
+        attributes: ["id", "full_name", "email"],
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+    limit,
+    offset: (page - 1) * limit,
+    distinct: true,
+  });
+
+  return {
+    group,
+    contributions: rows,
+    pagination: {
+      page,
+      limit,
+      total: count,
+      totalPages: Math.ceil(count / limit),
+    },
+  };
 }

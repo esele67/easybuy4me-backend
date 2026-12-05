@@ -1,3 +1,5 @@
+
+import bcrypt from "bcryptjs";
 import { Op } from "sequelize";
 import { User } from "../../../models/index.js";
 import ApiError from "../../../utils/ApiError.js";
@@ -10,7 +12,7 @@ export async function listUsers({ page = 1, limit = 20, search = "" }) {
 
   if (search.trim()) {
     where[Op.or] = [
-     { full_name: { [Op.like]: `%${search.trim()}%` } },
+      { full_name: { [Op.like]: `%${search.trim()}%` } },
       { email: { [Op.like]: `%${search.trim()}%` } },
       { phone: { [Op.like]: `%${search.trim()}%` } },
     ];
@@ -35,6 +37,51 @@ export async function listUsers({ page = 1, limit = 20, search = "" }) {
   };
 }
 
+export async function createUser(data, actor) {
+  // Admins cannot create other admins.
+  // Only super admins can create admin accounts.
+  if (data.role === "admin" && actor.role !== "super_admin") {
+    throw new ApiError(403, "Only a super admin can create admin accounts");
+  }
+
+  const email = data.email.trim().toLowerCase();
+  const phone = data.phone?.trim() || null;
+
+  const existingEmail = await User.findOne({
+    where: { email },
+  });
+
+  if (existingEmail) {
+    throw new ApiError(409, "An account with this email already exists");
+  }
+
+  if (phone) {
+    const existingPhone = await User.findOne({
+      where: { phone },
+    });
+
+    if (existingPhone) {
+      throw new ApiError(409, "This phone number is already registered");
+    }
+  }
+
+  const password_hash = await bcrypt.hash(data.password, 12);
+
+  const user = await User.create({
+    full_name: data.full_name.trim(),
+    email,
+    phone,
+    password_hash,
+    role: data.role,
+    status: "active",
+  });
+
+  const safeUser = user.get({ plain: true });
+  delete safeUser.password_hash;
+
+  return safeUser;
+}
+
 export async function updateUserRole(userId, role, actor) {
   const user = await User.findByPk(userId);
 
@@ -44,8 +91,12 @@ export async function updateUserRole(userId, role, actor) {
     throw new ApiError(400, "You cannot change your own role");
   }
 
-  if (role === "super_admin" && actor.role !== "super_admin") {
-    throw new ApiError(403, "Only a super admin can assign this role");
+  if (role === "super_admin") {
+    throw new ApiError(403, "Super admin roles cannot be assigned through this action");
+  }
+
+  if (role === "admin" && actor.role !== "super_admin") {
+    throw new ApiError(403, "Only a super admin can assign the admin role");
   }
 
   if (user.role === "super_admin" && actor.role !== "super_admin") {

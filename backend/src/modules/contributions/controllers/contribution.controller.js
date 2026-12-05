@@ -70,6 +70,25 @@ export const getPendingContributions = asyncHandler(async (req, res) => {
   });
 });
 
+export const getGroupContributions = asyncHandler(async (req, res) => {
+  const groupId = validate(contributionIdSchema, {
+    id: req.params.groupId,
+  }).id;
+
+  const query = validate(contributionQuerySchema, req.query);
+
+  const result = await contributionService.getGroupContributions(
+    groupId,
+    query
+  );
+
+  res.json({
+    success: true,
+    message: "Group contributions retrieved successfully.",
+    data: result,
+  });
+});
+
 export const verifyContribution = asyncHandler(async (req, res) => {
   const { id } = validate(contributionIdSchema, req.params);
 
@@ -88,10 +107,10 @@ export const verifyContribution = asyncHandler(async (req, res) => {
 export const rejectContribution = asyncHandler(async (req, res) => {
   const { id } = validate(contributionIdSchema, req.params);
 
- const { rejection_reason } = validate(
-  rejectContributionSchema,
-  req.body
-);
+  const { rejection_reason } = validate(
+    rejectContributionSchema,
+    req.body
+  );
 
   const contribution = await contributionService.rejectContribution(
     id,
