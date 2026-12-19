@@ -17,6 +17,9 @@ import { LoadingSpinner } from "./components/common";
 
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
+import ForgotPassword from "./pages/auth/ForgotPassword";
+import ResetPassword from "./pages/auth/ResetPassword";
+import AccountSecurity from "./pages/shared/AccountSecurity";
 import Onboarding from "./pages/onboarding/Onboarding";
 import { isNewSignup } from "./utils/onboarding";
 
@@ -106,7 +109,12 @@ function AppRoutes() {
       <Route element={<PublicRoute />}>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
       </Route>
+
+      {/* Outside PublicRoute so the emailed link also works for someone who is
+          already signed in on this browser */}
+      <Route path="/reset-password" element={<ResetPassword />} />
 
       {/* Onboarding (shown once after signup, outside the gate) */}
       <Route
@@ -129,6 +137,13 @@ function AppRoutes() {
       <Route element={<OnboardingGate />}>
         {/* Redirect users to their respective dashboards */}
         <Route path="/dashboard" element={<DashboardRedirect />} />
+
+        {/* Account security: every signed-in role */}
+        <Route element={<ProtectedRoute />}>
+          <Route element={<DashboardLayout />}>
+            <Route path="/account/security" element={<AccountSecurity />} />
+          </Route>
+        </Route>
 
         {/* Admin routes */}
         <Route

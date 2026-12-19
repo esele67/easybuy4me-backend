@@ -1,13 +1,36 @@
-
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
+import { Op } from "sequelize";
 import { User } from "../../../models/index.js";
 import { env } from "../../../config/env.js";
 import ApiError from "../../../utils/ApiError.js";
+import {
+  isMailConfigured,
+  sendMail,
+  buildResetLink,
+} from "../../../utils/mailer.js";
+import {
+  passwordResetEmail,
+  googlePasswordSetupEmail,
+  passwordChangedEmail,
+} from "../../../utils/emailTemplates.js";
 
 const ACCESS_TOKEN_EXPIRY = "15m";
 const REFRESH_TOKEN_EXPIRY = "7d";
+
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const RESET_COOLDOWN_MS = 60 * 1000; // one email per account per minute
+const RESET_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes, base64url
+
+const INVALID_LINK_MESSAGE =
+  "This link is invalid or has expired. Please request a new one.";
+const MAIL_UNAVAILABLE_MESSAGE =
+  "Email sending isn't available right now. Please try again later.";
+const MAIL_FAILED_MESSAGE =
+  "We couldn't send the email right now. Please try again in a few minutes.";
+const ACCOUNT_UNAVAILABLE_MESSAGE = "Your account is currently unavailable";
 
 const googleClient = new OAuth2Client();
 const GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
@@ -32,6 +55,8 @@ function generateTokens(user) {
   };
 }
 
+// NOTE: pass a user loaded with User.unscoped() (or just created) so that
+// has_password is accurate. The default scope hides password_hash.
 function publicUser(user) {
   return {
     id: user.id,
@@ -40,8 +65,117 @@ function publicUser(user) {
     phone: user.phone,
     role: user.role,
     status: user.status,
+    has_password: Boolean(user.password_hash),
     created_at: user.created_at,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers for the password-recovery flows
+// ---------------------------------------------------------------------------
+const generateResetToken = () => crypto.randomBytes(32).toString("base64url");
+
+const hashResetToken = (token) =>
+  crypto.createHash("sha256").update(token).digest("hex");
+
+// Whole seconds only: MySQL DATETIME has no fractions, and JWT "iat" is in
+// whole seconds, so this keeps the two comparable without rounding surprises.
+const wholeSecondNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Makes "nothing was sent" responses take about as long as real ones.
+const randomDelay = () => sleep(250 + crypto.randomInt(0, 350));
+
+function inCooldown(user) {
+  if (!user.password_reset_token_hash || !user.password_reset_expires_at) {
+    return false;
+  }
+
+  const issuedAt =
+    new Date(user.password_reset_expires_at).getTime() - RESET_TOKEN_TTL_MS;
+
+  return Date.now() - issuedAt < RESET_COOLDOWN_MS;
+}
+
+function logMailFailure(label, err) {
+  // Never log tokens, links, addresses, bodies or keys.
+  console.error(label, err?.name, err?.status ?? "", err?.code ?? "");
+}
+
+// Stores a hashed, 30-minute, single-use token (replacing any earlier one) and
+// emails the link. If the email cannot be sent the token is removed again so
+// the user can simply retry, and the caller gets a 503. The raw token exists
+// only in memory for the duration of this call.
+async function issueTokenAndEmail(user, buildMail) {
+  const token = generateResetToken();
+  const tokenHash = hashResetToken(token);
+  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+  await User.update(
+    {
+      password_reset_token_hash: tokenHash,
+      password_reset_expires_at: expiresAt,
+    },
+    { where: { id: user.id } }
+  );
+
+  try {
+    const mail = buildMail(buildResetLink(token));
+
+    await sendMail({
+      to: user.email,
+      toName: user.full_name,
+      ...mail,
+    });
+  } catch (err) {
+    try {
+      await User.update(
+        {
+          password_reset_token_hash: null,
+          password_reset_expires_at: null,
+        },
+        { where: { id: user.id, password_reset_token_hash: tokenHash } }
+      );
+    } catch {
+      /* the token still expires on its own */
+    }
+
+    logMailFailure("Password email failed:", err);
+    throw new ApiError(503, MAIL_FAILED_MESSAGE);
+  }
+}
+
+// Best effort: a failed notice must never undo a successful password change.
+async function sendPasswordChangedNotice(user, method) {
+  if (!isMailConfigured()) return;
+
+  try {
+    await sendMail({
+      to: user.email,
+      toName: user.full_name,
+      ...passwordChangedEmail({ name: user.full_name, method }),
+    });
+  } catch (err) {
+    logMailFailure("Password-change notice failed:", err);
+  }
+}
+
+async function findUserByResetToken(token) {
+  if (typeof token !== "string" || !RESET_TOKEN_PATTERN.test(token)) {
+    return null;
+  }
+
+  const user = await User.unscoped().findOne({
+    where: {
+      password_reset_token_hash: hashResetToken(token),
+      password_reset_expires_at: { [Op.gt]: new Date() },
+    },
+  });
+
+  if (!user || user.status !== "active") return null;
+
+  return user;
 }
 
 // Accept Nigerian mobile numbers and store them in +234 format.
@@ -128,7 +262,7 @@ export async function login(data) {
   }
 
   if (user.status !== "active") {
-    throw new ApiError(403, "Your account is currently unavailable");
+    throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
   }
 
   return {
@@ -194,7 +328,7 @@ export async function googleAuth({ credential }) {
 
   if (user) {
     if (user.status !== "active") {
-      throw new ApiError(403, "Your account is currently unavailable");
+      throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
     }
   } else {
     // 2. Existing account with the same (normalized) email?
@@ -202,7 +336,7 @@ export async function googleAuth({ credential }) {
 
     if (user) {
       if (user.status !== "active") {
-        throw new ApiError(403, "Your account is currently unavailable");
+        throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
       }
 
       if (user.google_id && user.google_id !== googleId) {
@@ -212,11 +346,25 @@ export async function googleAuth({ credential }) {
         );
       }
 
-      // Link only. The role and every other field stay untouched.
+      // Stage 2 safety rule: an email/password account whose email was never
+      // verified might have been registered by someone who does not own the
+      // address. It is NOT linked, and nothing on it is changed. The owner
+      // proves ownership through "Forgot password?" (the emailed link marks
+      // the email as verified), after which Google linking works.
+      if (user.password_hash && !user.email_verified_at) {
+        throw new ApiError(
+          409,
+          "An account with this email already exists, but its email hasn't been verified yet. Use 'Forgot password?' to verify your email first, then you can continue with Google."
+        );
+      }
+
+      // Verified (or password-less) account: link only. The role, password and
+      // every other field stay untouched.
       try {
         await user.update({
           google_id: googleId,
           google_linked_at: new Date(),
+          email_verified_at: user.email_verified_at || new Date(),
         });
       } catch (err) {
         if (err.name === "SequelizeUniqueConstraintError") {
@@ -240,6 +388,7 @@ export async function googleAuth({ credential }) {
           password_hash: null,
           google_id: googleId,
           google_linked_at: new Date(),
+          email_verified_at: new Date(),
           role: "member",
         });
         isNewUser = true;
@@ -263,14 +412,14 @@ export async function googleAuth({ credential }) {
 }
 
 export async function updateMyPhone(userId, phone) {
-  const user = await User.findByPk(userId);
+  const user = await User.unscoped().findByPk(userId);
 
   if (!user) {
     throw new ApiError(404, "User not found");
   }
 
   if (user.status !== "active") {
-    throw new ApiError(403, "Your account is currently unavailable");
+    throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
   }
 
   const normalizedPhone = normalizeNigerianPhone(phone);
@@ -298,6 +447,170 @@ export async function updateMyPhone(userId, phone) {
   return publicUser(user);
 }
 
+// ---------------------------------------------------------------------------
+// Forgot password / reset password / set password (Google-only accounts)
+// ---------------------------------------------------------------------------
+
+// Always resolves the same way for every address, so it never reveals whether
+// an account exists. The only exceptions are errors that are identical for all
+// addresses (email not configured) or that need an email send to have failed.
+export async function forgotPassword({ email }) {
+  if (!isMailConfigured()) {
+    throw new ApiError(503, MAIL_UNAVAILABLE_MESSAGE);
+  }
+
+  const user = await User.unscoped().findOne({
+    where: { email: email.trim().toLowerCase() },
+  });
+
+  if (!user || user.status !== "active" || inCooldown(user)) {
+    await randomDelay();
+    return;
+  }
+
+  await issueTokenAndEmail(user, (link) =>
+    user.password_hash
+      ? passwordResetEmail({ name: user.full_name, link })
+      : googlePasswordSetupEmail({
+          name: user.full_name,
+          link,
+          reason: "forgot",
+        })
+  );
+}
+
+export async function validateResetToken({ token }) {
+  const user = await findUserByResetToken(token);
+
+  if (!user) {
+    throw new ApiError(400, INVALID_LINK_MESSAGE);
+  }
+
+  return { valid: true, purpose: user.password_hash ? "reset" : "set" };
+}
+
+// Does not log the user in. Every earlier session becomes invalid.
+export async function resetPassword({ token, password }) {
+  const user = await findUserByResetToken(token);
+
+  if (!user) {
+    throw new ApiError(400, INVALID_LINK_MESSAGE);
+  }
+
+  const hadPassword = Boolean(user.password_hash);
+  const password_hash = await bcrypt.hash(password, 12);
+  const now = wholeSecondNow();
+
+  // The conditional WHERE makes the token single-use even under a race: only
+  // one of two simultaneous requests can match the token and update the row.
+  const [updated] = await User.update(
+    {
+      password_hash,
+      password_changed_at: now,
+      email_verified_at: user.email_verified_at || now,
+      password_reset_token_hash: null,
+      password_reset_expires_at: null,
+    },
+    {
+      where: {
+        id: user.id,
+        password_reset_token_hash: hashResetToken(token),
+        password_reset_expires_at: { [Op.gt]: new Date() },
+      },
+    }
+  );
+
+  if (updated !== 1) {
+    throw new ApiError(400, INVALID_LINK_MESSAGE);
+  }
+
+  // Not awaited on purpose: the password is already changed.
+  sendPasswordChangedNotice(user, hadPassword ? "reset" : "set");
+}
+
+// Authenticated. Wrong current password is a 400 (never 401) because the
+// frontend treats a 401 as an expired access token and would retry.
+export async function changePassword(userId, { currentPassword, newPassword }) {
+  const user = await User.unscoped().findByPk(userId);
+
+  if (!user || user.status !== "active") {
+    throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
+  }
+
+  if (!user.password_hash) {
+    throw new ApiError(
+      400,
+      "Your account doesn't have a password yet. Use 'Set a password' instead."
+    );
+  }
+
+  const currentMatches = await bcrypt.compare(
+    currentPassword,
+    user.password_hash
+  );
+
+  if (!currentMatches) {
+    throw new ApiError(400, "Your current password is incorrect");
+  }
+
+  if (await bcrypt.compare(newPassword, user.password_hash)) {
+    throw new ApiError(
+      400,
+      "Your new password must be different from your current password"
+    );
+  }
+
+  const password_hash = await bcrypt.hash(newPassword, 12);
+
+  await user.update({
+    password_hash,
+    password_changed_at: wholeSecondNow(),
+    password_reset_token_hash: null,
+    password_reset_expires_at: null,
+  });
+
+  sendPasswordChangedNotice(user, "change");
+
+  // Fresh tokens keep this device signed in. Tokens issued before the change
+  // are rejected by authenticate() and refresh().
+  return {
+    user: publicUser(user),
+    ...generateTokens(user),
+  };
+}
+
+// Authenticated, Google-only accounts. Ownership of the email is proven by the
+// emailed link; nothing is created until that link is used.
+export async function requestPasswordSetup(userId) {
+  const user = await User.unscoped().findByPk(userId);
+
+  if (!user || user.status !== "active") {
+    throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
+  }
+
+  if (user.password_hash) {
+    throw new ApiError(
+      400,
+      "Your account already has a password. Use Change Password instead."
+    );
+  }
+
+  if (!isMailConfigured()) {
+    throw new ApiError(503, MAIL_UNAVAILABLE_MESSAGE);
+  }
+
+  if (inCooldown(user)) {
+    throw new ApiError(
+      429,
+      "A link was sent a moment ago. Please check your inbox, or wait a minute and try again."
+    );
+  }
+
+  await issueTokenAndEmail(user, (link) =>
+    googlePasswordSetupEmail({ name: user.full_name, link, reason: "set" })
+  );
+}
+
 export async function refresh(refreshToken) {
   let payload;
 
@@ -311,10 +624,21 @@ export async function refresh(refreshToken) {
     throw new ApiError(401, "Invalid refresh token");
   }
 
-  const user = await User.findByPk(payload.sub);
+  const user = await User.unscoped().findByPk(payload.sub);
 
   if (!user || user.status !== "active") {
     throw new ApiError(401, "Account unavailable");
+  }
+
+  // Sessions started before the last password change or reset are revoked.
+  if (user.password_changed_at) {
+    const changedAt = Math.floor(
+      new Date(user.password_changed_at).getTime() / 1000
+    );
+
+    if (typeof payload.iat !== "number" || payload.iat < changedAt) {
+      throw new ApiError(401, "Session expired. Please sign in again.");
+    }
   }
 
   return {
@@ -324,7 +648,7 @@ export async function refresh(refreshToken) {
 }
 
 export async function getProfile(userId) {
-  const user = await User.findByPk(userId);
+  const user = await User.unscoped().findByPk(userId);
 
   if (!user) {
     throw new ApiError(404, "User not found");

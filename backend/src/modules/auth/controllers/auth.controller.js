@@ -1,4 +1,3 @@
-
 import * as authService from "../services/auth.service.js";
 import {
   registerSchema,
@@ -6,6 +5,10 @@ import {
   refreshSchema,
   googleAuthSchema,
   updatePhoneSchema,
+  forgotPasswordSchema,
+  resetTokenSchema,
+  resetPasswordSchema,
+  changePasswordSchema,
 } from "../validators/auth.validator.js";
 
 import ApiError from "../../../utils/ApiError.js";
@@ -106,5 +109,77 @@ export async function updateMyPhone(req, res) {
     success: true,
     message: "Phone number updated successfully",
     data: { user },
+  });
+}
+
+// The response is identical for every valid email address.
+export async function forgotPassword(req, res) {
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    throw new ApiError(400, "Enter a valid email address");
+  }
+
+  await authService.forgotPassword(parsed.data);
+
+  res.status(200).json({
+    success: true,
+    message:
+      "If an account exists for that email, we've sent instructions to it. Check your inbox and spam folder.",
+  });
+}
+
+export async function validateResetToken(req, res) {
+  const parsed = resetTokenSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues[0].message);
+  }
+
+  const data = await authService.validateResetToken(parsed.data);
+
+  res.status(200).json({
+    success: true,
+    data,
+  });
+}
+
+export async function resetPassword(req, res) {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues[0].message);
+  }
+
+  await authService.resetPassword(parsed.data);
+
+  res.status(200).json({
+    success: true,
+    message: "Password updated successfully. Please sign in.",
+  });
+}
+
+export async function changePassword(req, res) {
+  const parsed = changePasswordSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues[0].message);
+  }
+
+  const result = await authService.changePassword(req.user.id, parsed.data);
+
+  res.status(200).json({
+    success: true,
+    message: "Password changed successfully",
+    data: result,
+  });
+}
+
+export async function requestPasswordSetup(req, res) {
+  await authService.requestPasswordSetup(req.user.id);
+
+  res.status(200).json({
+    success: true,
+    message: "We've sent a verification link to your email.",
   });
 }

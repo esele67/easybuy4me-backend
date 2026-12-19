@@ -1,4 +1,3 @@
-
 import {
   createContext,
   useCallback,
@@ -48,6 +47,13 @@ export function AuthProvider({ children }) {
     beforeSession?.(response.data);
     saveSession(response.data, remember);
     return response.data;
+  };
+
+  // After a password change the server returns fresh tokens for this device.
+  // Saving without "remember" keeps the existing local/session storage choice.
+  const applySessionTokens = (data) => {
+    saveSession(data);
+    return data.user;
   };
 
   // Update the authenticated user's phone number.
@@ -134,6 +140,7 @@ export function AuthProvider({ children }) {
         login,
         register,
         loginWithGoogle,
+        applySessionTokens,
         updateMyPhone,
         logout,
       }}

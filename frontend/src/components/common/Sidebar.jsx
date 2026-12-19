@@ -10,6 +10,7 @@ import {
   Users,
   Wallet,
   WalletCards,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import LogoutButton from "./LogoutButton";
@@ -147,6 +148,27 @@ function SidebarContent({ user, displayRole, navigation, onClose, mobile }) {
           );
         })}
       </nav>
+
+      {/* Account */}
+      <div className="shrink-0 pl-3">
+        <NavLink
+          to="/account/security"
+          end
+          onClick={mobile ? onClose : undefined}
+          className={({ isActive }) =>
+            `flex h-11 items-center gap-4 px-4 text-sm transition-colors ${
+              mobile ? "mr-3 rounded-xl" : "rounded-l-2xl"
+            } ${
+              isActive
+                ? "bg-cream font-bold text-primary"
+                : "font-medium text-white/75 hover:bg-white/10 hover:text-white"
+            }`
+          }
+        >
+          <ShieldCheck size={21} className="shrink-0" />
+          <span className="truncate">Account Security</span>
+        </NavLink>
+      </div>
 
       {/* User and logout */}
       <div className="m-3 flex shrink-0 items-center gap-3 rounded-2xl bg-black/20 p-3">

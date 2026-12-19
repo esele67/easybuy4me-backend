@@ -1,4 +1,3 @@
-
 import api from "./api";
 
 const authService = {
@@ -19,6 +18,37 @@ const authService = {
 
   updateMyPhone: async (phone) => {
     const response = await api.patch("/auth/me/phone", { phone });
+    return response.data;
+  },
+
+  forgotPassword: async (email) => {
+    const response = await api.post("/auth/forgot-password", { email });
+    return response.data;
+  },
+
+  validateResetToken: async (token) => {
+    const response = await api.post("/auth/reset-password/validate", { token });
+    return response.data;
+  },
+
+  resetPassword: async (token, password) => {
+    const response = await api.post("/auth/reset-password", {
+      token,
+      password,
+    });
+    return response.data;
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    const response = await api.post("/auth/change-password", {
+      currentPassword,
+      newPassword,
+    });
+    return response.data;
+  },
+
+  requestPasswordSetup: async () => {
+    const response = await api.post("/auth/password/setup-request");
     return response.data;
   },
 

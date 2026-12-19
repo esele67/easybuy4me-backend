@@ -50,6 +50,25 @@ export const User = sequelize.define("User", {
     type: DataTypes.DATE,
     allowNull: true
   },
+  // SHA-256 of the emailed reset token. The raw token is never stored.
+  password_reset_token_hash: {
+    type: DataTypes.CHAR(64),
+    allowNull: true
+  },
+  password_reset_expires_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  // Sessions issued before this moment are rejected.
+  password_changed_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  // Set once the owner has proven control of the email address.
+  email_verified_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
   role: {
     type: DataTypes.ENUM(
       "super_admin",
@@ -82,10 +101,18 @@ export const User = sequelize.define("User", {
 }, {
   ...defineOptions("users"),
   indexes: [
-    { unique: true, name: "users_google_id_unique", fields: ["google_id"] }
+    { unique: true, name: "users_google_id_unique", fields: ["google_id"] },
+    { name: "users_password_reset_token_hash_idx", fields: ["password_reset_token_hash"] }
   ],
   defaultScope: {
-    attributes: { exclude: ["password_hash", "google_id"] }
+    attributes: {
+      exclude: [
+        "password_hash",
+        "google_id",
+        "password_reset_token_hash",
+        "password_reset_expires_at"
+      ]
+    }
   }
 });
 

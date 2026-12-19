@@ -1,4 +1,3 @@
-
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { User } from "../models/index.js";
@@ -30,6 +29,17 @@ const authenticate = asyncHandler(async (req, res, next) => {
 
   if (!user || user.status !== "active") {
     throw new ApiError(401, "Account unavailable");
+  }
+
+  // Sessions started before the last password change or reset are revoked.
+  if (user.password_changed_at) {
+    const changedAt = Math.floor(
+      new Date(user.password_changed_at).getTime() / 1000
+    );
+
+    if (typeof payload.iat !== "number" || payload.iat < changedAt) {
+      throw new ApiError(401, "Session expired. Please sign in again.");
+    }
   }
 
   req.user = user;
