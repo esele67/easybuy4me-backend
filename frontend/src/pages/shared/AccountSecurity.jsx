@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Lock, Mail } from "lucide-react";
+import AccountTabs from "../../components/account/AccountTabs";
+import StatusBadge from "../../components/account/StatusBadge";
 import {
   AuthError,
   AuthField,
@@ -8,6 +10,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import authService from "../../services/authService";
+import { formatDate } from "../../utils/account";
 
 const card =
   "rounded-2xl border border-line bg-cream p-5 shadow-sm sm:p-6";
@@ -17,6 +20,68 @@ const emptyForm = {
   newPassword: "",
   confirmPassword: "",
 };
+
+function MethodRow({ label, detail, children }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-text">{label}</p>
+        {detail && <p className="text-xs text-text-muted">{detail}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function SignInMethodsCard({ hasPassword, security }) {
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-extrabold text-text">Sign-in methods</h2>
+      <p className="mt-1 text-sm text-text-muted">
+        How you can sign in to your account.
+      </p>
+
+      <div className="mt-3 divide-y divide-line">
+        <MethodRow label="Email and password">
+          <StatusBadge tone={hasPassword ? "green" : "gray"}>
+            {hasPassword ? "Enabled" : "Not set up"}
+          </StatusBadge>
+        </MethodRow>
+
+        {security && (
+          <>
+            <MethodRow
+              label="Google"
+              detail={
+                security.google_linked
+                  ? `Linked on ${formatDate(security.google_linked_at)}`
+                  : "Continue with Google on the sign-in page, using this email, to link it."
+              }
+            >
+              <StatusBadge tone={security.google_linked ? "green" : "gray"}>
+                {security.google_linked ? "Linked" : "Not linked"}
+              </StatusBadge>
+            </MethodRow>
+
+            <MethodRow label="Email verification">
+              <StatusBadge tone={security.email_verified ? "green" : "amber"}>
+                {security.email_verified ? "Verified" : "Not verified"}
+              </StatusBadge>
+            </MethodRow>
+          </>
+        )}
+      </div>
+
+      {security && !security.email_verified && hasPassword && (
+        <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          Your email address hasn't been verified yet. It becomes verified when
+          you complete a password reset by email, and verification is required
+          before Google sign-in can be linked to this account.
+        </p>
+      )}
+    </section>
+  );
+}
 
 function ChangePasswordCard({ applySessionTokens, showToast }) {
   const [form, setForm] = useState(emptyForm);
@@ -194,8 +259,27 @@ function SetPasswordCard({ email, showToast }) {
 }
 
 export default function AccountSecurity() {
-  const { user, applySessionTokens } = useAuth();
+  const { user, applySessionTokens, syncUser } = useAuth();
   const { showToast } = useToast();
+  const [security, setSecurity] = useState(null);
+
+  // Google-link and email-verification status come from the server.
+  useEffect(() => {
+    let active = true;
+
+    authService
+      .getMyProfile()
+      .then((response) => {
+        if (!active) return;
+        syncUser(response.data.user);
+        setSecurity(response.data.security);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [syncUser]);
 
   // Treat anything other than an explicit "false" as having a password.
   const hasPassword = user?.has_password !== false;
@@ -204,12 +288,16 @@ export default function AccountSecurity() {
     <div className="mx-auto w-full max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-text">
-          Account Security
+          My Account
         </h1>
         <p className="mt-1 text-sm text-text-muted">
           Manage how you sign in to EasyBuy4Me.
         </p>
       </div>
+
+      <AccountTabs />
+
+      <SignInMethodsCard hasPassword={hasPassword} security={security} />
 
       {hasPassword ? (
         <ChangePasswordCard

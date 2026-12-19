@@ -6,6 +6,22 @@ export const newPasswordSchema = z
   .min(8, "Password must be at least 8 characters")
   .max(128, "Password must be at most 128 characters");
 
+// Trims, collapses repeated spaces, then validates.
+export const fullNameSchema = z
+  .string()
+  .transform((value) => value.replace(/\s+/g, " ").trim())
+  .pipe(
+    z
+      .string()
+      .min(2, "Full name must be at least 2 characters")
+      .max(150, "Full name must be at most 150 characters")
+      .regex(/\p{L}/u, "Full name must contain letters")
+      .refine(
+        (value) => !/[<>\u0000-\u001F\u007F]/.test(value),
+        "Full name contains invalid characters"
+      )
+  );
+
 export const registerSchema = z.object({
   full_name: z.string().trim().min(2).max(150),
   email: z.string().trim().email().max(190),
@@ -26,9 +42,26 @@ export const googleAuthSchema = z.object({
   credential: z.string().trim().min(20).max(8192),
 });
 
-export const updatePhoneSchema = z.object({
+export const updatePhoneSchema = z.strictObject({
   phone: z.string().trim().min(1, "Phone number is required").max(20),
 });
+
+// Only these two fields can ever be changed from the profile screen. Any other
+// key (role, status, email, password_hash, google_id ...) is rejected outright.
+export const updateProfileSchema = z
+  .strictObject({
+    full_name: fullNameSchema.optional(),
+    phone: z
+      .string()
+      .trim()
+      .min(1, "Phone number is required")
+      .max(30, "Phone number is too long")
+      .optional(),
+  })
+  .refine(
+    (data) => data.full_name !== undefined || data.phone !== undefined,
+    { message: "Nothing to update" }
+  );
 
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email().max(190),

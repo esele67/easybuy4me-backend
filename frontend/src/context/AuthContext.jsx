@@ -56,7 +56,26 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  // Update the authenticated user's phone number.
+  // Replace the stored user with fresher data from the server (no token change).
+  const syncUser = useCallback((nextUser) => {
+    if (nextUser) setUser(nextUser);
+  }, []);
+
+  // Update the authenticated user's name and/or phone number. The server
+  // returns the full updated user, which replaces the one held here, so the
+  // sidebar, header and every page show the new details immediately.
+  const updateProfile = async (changes) => {
+    const response = await authService.updateMyProfile(changes);
+    const updatedUser = response.data.user;
+
+    if (updatedUser) {
+      setUser(updatedUser);
+    }
+
+    return updatedUser;
+  };
+
+  // Update the authenticated user's phone number (used by onboarding).
   const updateMyPhone = async (phone) => {
     const response = await authService.updateMyPhone(phone);
     const updatedUser = response.data.user;
@@ -141,6 +160,8 @@ export function AuthProvider({ children }) {
         register,
         loginWithGoogle,
         applySessionTokens,
+        syncUser,
+        updateProfile,
         updateMyPhone,
         logout,
       }}

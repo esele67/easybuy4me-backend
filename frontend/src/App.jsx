@@ -20,6 +20,8 @@ import Register from "./pages/auth/Register";
 import ForgotPassword from "./pages/auth/ForgotPassword";
 import ResetPassword from "./pages/auth/ResetPassword";
 import AccountSecurity from "./pages/shared/AccountSecurity";
+import MyProfile from "./pages/shared/MyProfile";
+import BankDetails from "./pages/shared/BankDetails";
 import Onboarding from "./pages/onboarding/Onboarding";
 import { isNewSignup } from "./utils/onboarding";
 
@@ -141,6 +143,9 @@ function AppRoutes() {
         {/* Account security: every signed-in role */}
         <Route element={<ProtectedRoute />}>
           <Route element={<DashboardLayout />}>
+            <Route path="/account" element={<Navigate to="/account/profile" replace />} />
+            <Route path="/account/profile" element={<MyProfile />} />
+            <Route path="/account/bank" element={<BankDetails />} />
             <Route path="/account/security" element={<AccountSecurity />} />
           </Route>
         </Route>

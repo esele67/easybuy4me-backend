@@ -3,9 +3,16 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 import { Op } from "sequelize";
-import { User } from "../../../models/index.js";
+import {
+  User,
+  Contribution,
+  GroupMember,
+  WithdrawalRequest,
+} from "../../../models/index.js";
 import { env } from "../../../config/env.js";
 import ApiError from "../../../utils/ApiError.js";
+import { normalizePhone, phoneVariants } from "../../../utils/phone.js";
+import { maskAccountNumber } from "../../../utils/mask.js";
 import {
   isMailConfigured,
   sendMail,
@@ -66,7 +73,8 @@ function publicUser(user) {
     role: user.role,
     status: user.status,
     has_password: Boolean(user.password_hash),
-    created_at: user.created_at,
+    // Sequelize exposes the timestamp as createdAt.
+    created_at: user.createdAt ?? user.created_at,
   };
 }
 
@@ -178,28 +186,6 @@ async function findUserByResetToken(token) {
   return user;
 }
 
-// Accept Nigerian mobile numbers and store them in +234 format.
-function normalizeNigerianPhone(phone) {
-  const cleaned = String(phone).replace(/[\s\-().]/g, "");
-
-  let nationalNumber;
-
-  if (/^0[789]\d{9}$/.test(cleaned)) {
-    nationalNumber = cleaned.slice(1);
-  } else if (/^234[789]\d{9}$/.test(cleaned)) {
-    nationalNumber = cleaned.slice(3);
-  } else if (/^\+234[789]\d{9}$/.test(cleaned)) {
-    nationalNumber = cleaned.slice(4);
-  } else {
-    throw new ApiError(
-      400,
-      "Enter a valid Nigerian mobile number, e.g. 08012345678"
-    );
-  }
-
-  return `+234${nationalNumber}`;
-}
-
 export async function register(data) {
   const existing = await User.findOne({
     where: { email: data.email.trim().toLowerCase() },
@@ -209,9 +195,15 @@ export async function register(data) {
     throw new ApiError(409, "An account with this email already exists");
   }
 
-  if (data.phone) {
+  // Optional at registration. When given, it is stored in the same format used
+  // everywhere else, and duplicates saved in older formats are caught too.
+  let phone = null;
+
+  if (data.phone && data.phone.trim()) {
+    phone = normalizePhone(data.phone);
+
     const existingPhone = await User.findOne({
-      where: { phone: data.phone.trim() },
+      where: { phone: { [Op.in]: phoneVariants(phone) } },
     });
 
     if (existingPhone) {
@@ -224,7 +216,7 @@ export async function register(data) {
   const user = await User.create({
     full_name: data.full_name.trim(),
     email: data.email.trim().toLowerCase(),
-    phone: data.phone?.trim() || null,
+    phone,
     password_hash,
     role: "member",
   });
@@ -411,7 +403,75 @@ export async function googleAuth({ credential }) {
   };
 }
 
-export async function updateMyPhone(userId, phone) {
+// ---------------------------------------------------------------------------
+// Profile (Stage 3)
+// ---------------------------------------------------------------------------
+
+// Everything the account screens need, for the signed-in user only. Secrets
+// (password hash, Google id, reset tokens) are never included, and the bank
+// account number is masked to its last four digits.
+export async function getMyProfile(userId) {
+  const user = await User.unscoped().findByPk(userId);
+
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  // Is a withdrawal or refund still in progress? Admins pay refunds to the
+  // bank details on file at that moment, so the Bank Details screen warns
+  // before they are changed. null means "could not be determined".
+  let hasOpenPayout = null;
+
+  try {
+    const mine = {
+      model: GroupMember,
+      as: "groupMember",
+      attributes: [],
+      where: { user_id: user.id },
+      required: true,
+    };
+
+    const [openRefunds, openWithdrawals] = await Promise.all([
+      Contribution.count({
+        where: { type: "refund", status: "pending" },
+        include: [mine],
+      }),
+      WithdrawalRequest.count({
+        where: { status: { [Op.in]: ["requested", "awaiting_replacement"] } },
+        include: [mine],
+      }),
+    ]);
+
+    hasOpenPayout = openRefunds + openWithdrawals > 0;
+  } catch (err) {
+    console.error("Open payout check failed:", err?.name);
+  }
+
+  return {
+    user: publicUser(user),
+    security: {
+      has_password: Boolean(user.password_hash),
+      google_linked: Boolean(user.google_id),
+      google_linked_at: user.google_linked_at,
+      email_verified: Boolean(user.email_verified_at),
+      email_verified_at: user.email_verified_at,
+      password_changed_at: user.password_changed_at,
+    },
+    bank: {
+      bank_name: user.bank_name,
+      account_name: user.account_name,
+      account_number_masked: maskAccountNumber(user.account_number),
+      has_details: Boolean(user.account_number),
+      has_open_payout: hasOpenPayout,
+    },
+  };
+}
+
+// The only way a user changes their own name or phone. The caller passes the
+// id from the verified access token, so there is no way to target another
+// user, and only whitelisted fields are ever written (never role, status,
+// email, password or Google data).
+export async function updateMyProfile(userId, changes) {
   const user = await User.unscoped().findByPk(userId);
 
   if (!user) {
@@ -422,29 +482,48 @@ export async function updateMyPhone(userId, phone) {
     throw new ApiError(403, ACCOUNT_UNAVAILABLE_MESSAGE);
   }
 
-  const normalizedPhone = normalizeNigerianPhone(phone);
+  const updates = {};
 
-  const existingPhone = await User.findOne({
-    where: { phone: normalizedPhone },
-  });
-
-  if (
-    existingPhone &&
-    String(existingPhone.id) !== String(user.id)
-  ) {
-    throw new ApiError(409, "This phone number is already registered");
+  if (changes.full_name !== undefined) {
+    updates.full_name = changes.full_name;
   }
 
-  try {
-    await user.update({ phone: normalizedPhone });
-  } catch (err) {
-    if (err.name === "SequelizeUniqueConstraintError") {
+  if (changes.phone !== undefined) {
+    const normalized = normalizePhone(changes.phone);
+
+    const existingPhone = await User.findOne({
+      where: {
+        phone: { [Op.in]: phoneVariants(normalized) },
+        id: { [Op.ne]: user.id },
+      },
+    });
+
+    if (existingPhone) {
       throw new ApiError(409, "This phone number is already registered");
     }
-    throw err;
+
+    updates.phone = normalized;
+  }
+
+  const fields = Object.keys(updates);
+
+  if (fields.length) {
+    try {
+      await user.update(updates, { fields });
+    } catch (err) {
+      if (err.name === "SequelizeUniqueConstraintError") {
+        throw new ApiError(409, "This phone number is already registered");
+      }
+      throw err;
+    }
   }
 
   return publicUser(user);
+}
+
+// Kept for the onboarding flow. Same rules as the profile update.
+export async function updateMyPhone(userId, phone) {
+  return updateMyProfile(userId, { phone });
 }
 
 // ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import {
   refreshSchema,
   googleAuthSchema,
   updatePhoneSchema,
+  updateProfileSchema,
   forgotPasswordSchema,
   resetTokenSchema,
   resetPasswordSchema,
@@ -89,6 +90,43 @@ export async function me(req, res) {
 
   res.status(200).json({
     success: true,
+    data: { user },
+  });
+}
+
+// Profile, security summary and masked bank summary for the signed-in user.
+export async function getMyProfile(req, res) {
+  const data = await authService.getMyProfile(req.user.id);
+
+  res.status(200).json({
+    success: true,
+    data,
+  });
+}
+
+// Only full_name and phone can be changed here. Any other key is rejected, so
+// role, status, email, password and Google fields can never be sent through.
+export async function updateMyProfile(req, res) {
+  const parsed = updateProfileSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    const protectedFieldSent = parsed.error.issues.some(
+      (issue) => issue.code === "unrecognized_keys"
+    );
+
+    throw new ApiError(
+      400,
+      protectedFieldSent
+        ? "Only your full name and phone number can be changed here"
+        : parsed.error.issues[0].message
+    );
+  }
+
+  const user = await authService.updateMyProfile(req.user.id, parsed.data);
+
+  res.status(200).json({
+    success: true,
+    message: "Profile updated successfully",
     data: { user },
   });
 }

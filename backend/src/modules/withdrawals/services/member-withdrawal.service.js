@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import {
   sequelize,
   Contribution,
@@ -177,5 +178,53 @@ export async function getBank(userId) {
 }
 
 export async function saveBank(userId, data) {
-  await User.update(data, { where: { id: userId } });
+  const [pendingRefunds, pendingWithdrawals] = await Promise.all([
+    Contribution.count({
+      where: {
+        type: "refund",
+        status: "pending",
+      },
+      include: [
+        {
+          model: GroupMember,
+          as: "groupMember",
+          attributes: [],
+          where: { user_id: userId },
+          required: true,
+        },
+      ],
+    }),
+
+    WithdrawalRequest.count({
+      where: {
+        status: {
+          [Op.in]: OPEN_REQUESTS,
+        },
+      },
+      include: [
+        {
+          model: GroupMember,
+          as: "groupMember",
+          attributes: [],
+          where: { user_id: userId },
+          required: true,
+        },
+      ],
+    }),
+  ]);
+
+  if (pendingRefunds > 0 || pendingWithdrawals > 0) {
+    throw new ApiError(
+      409,
+      "You cannot change your bank details while a refund or withdrawal is being processed."
+    );
+  }
+
+  const [updated] = await User.update(data, {
+    where: { id: userId },
+  });
+
+  if (!updated) {
+    throw new ApiError(404, "User not found.");
+  }
 }

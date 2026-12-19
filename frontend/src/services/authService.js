@@ -16,6 +16,16 @@ const authService = {
     return response.data;
   },
 
+  getMyProfile: async () => {
+    const response = await api.get("/auth/me/profile");
+    return response.data;
+  },
+
+  updateMyProfile: async (changes) => {
+    const response = await api.patch("/auth/me/profile", changes);
+    return response.data;
+  },
+
   updateMyPhone: async (phone) => {
     const response = await api.patch("/auth/me/phone", { phone });
     return response.data;

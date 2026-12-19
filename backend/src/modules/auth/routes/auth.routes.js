@@ -56,6 +56,12 @@ const passwordSetupLimiter = limiter(
   perUser
 );
 
+const profileLimiter = limiter(
+  30,
+  "Too many profile updates. Please try again later.",
+  perUser
+);
+
 router.post("/register", authLimiter, asyncHandler(authController.register));
 router.post("/login", authLimiter, asyncHandler(authController.login));
 router.post("/google", googleLimiter, asyncHandler(authController.googleAuth));
@@ -80,9 +86,25 @@ router.post(
 
 router.get("/me", authenticate, asyncHandler(authController.me));
 
+// Stage 3: account profile
+router.get(
+  "/me/profile",
+  authenticate,
+  asyncHandler(authController.getMyProfile)
+);
+
+router.patch(
+  "/me/profile",
+  authenticate,
+  profileLimiter,
+  asyncHandler(authController.updateMyProfile)
+);
+
+// Used by onboarding. Same rules as the profile update.
 router.patch(
   "/me/phone",
   authenticate,
+  profileLimiter,
   asyncHandler(authController.updateMyPhone)
 );
 
