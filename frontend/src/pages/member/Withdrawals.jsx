@@ -17,12 +17,33 @@ import { useToast } from "../../context/ToastContext";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
 
-const input = "w-full rounded-xl border border-line bg-white px-4 py-3 text-sm";
-const button = "rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white disabled:opacity-50";
-const card = "space-y-4 rounded-2xl border border-white/50 bg-cream p-4 shadow-md sm:p-6";
+// text-base on mobile stops iOS from zooming into the field on focus.
+const input =
+  "w-full rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-primary sm:text-sm";
+const button =
+  "rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50";
+const card =
+  "space-y-4 rounded-2xl border border-white/50 bg-cream p-4 shadow-md sm:p-6";
+// Lists sit directly on the page on mobile and inside a cream panel from sm up.
+const panel =
+  "min-w-0 space-y-3 sm:space-y-4 sm:rounded-2xl sm:border sm:border-white/50 sm:bg-cream sm:p-6 sm:shadow-md";
+const item =
+  "min-w-0 space-y-3 rounded-2xl border border-line bg-cream p-4 shadow-sm sm:bg-white";
+const empty =
+  "rounded-2xl border border-dashed border-line bg-cream p-4 text-sm text-text-muted sm:bg-white";
+const sectionTitle = "text-lg font-extrabold text-text sm:text-xl";
+
 const money = (value) =>
-  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(Number(value || 0));
-const day = (value) => (value ? new Date(value).toLocaleDateString("en-NG", { dateStyle: "medium" }) : "Not set");
+  new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(Number(value || 0));
+const day = (value) =>
+  value
+    ? new Date(value).toLocaleDateString("en-NG", { dateStyle: "medium" })
+    : "Not set";
 const STATUS = {
   requested: ["Waiting for review", "bg-blue-100 text-blue-700"],
   awaiting_replacement: ["Awaiting replacement", "bg-amber-100 text-amber-700"],
@@ -33,31 +54,31 @@ const STATUS = {
 
 const EMPTY_BANK = { bank_name: "", account_name: "", account_number: "" };
 
-// Same stat card as the other pages.
+// Same stat card as the other pages, compact on mobile.
 function StatCard({ label, value, description, icon: Icon }) {
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-primary-dark/15 bg-cream p-5 shadow-md transition duration-200 hover:-translate-y-0.5 hover:border-primary-dark hover:bg-primary-dark hover:shadow-lg hover:shadow-primary-dark/25">
+    <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-primary-dark/15 bg-cream p-3.5 shadow-md transition duration-200 sm:p-5 sm:hover:-translate-y-0.5 sm:hover:border-primary-dark sm:hover:bg-primary-dark sm:hover:shadow-lg sm:hover:shadow-primary-dark/25">
       <Icon
         aria-hidden="true"
         strokeWidth={2.2}
-        className="pointer-events-none absolute -bottom-5 -right-3 h-24 w-24 text-primary opacity-[0.07] transition duration-200 group-hover:text-white group-hover:opacity-10"
+        className="pointer-events-none absolute -bottom-4 -right-2 h-16 w-16 text-primary opacity-[0.07] transition duration-200 sm:-bottom-5 sm:-right-3 sm:h-24 sm:w-24 sm:group-hover:text-white sm:group-hover:opacity-10"
       />
 
-      <div className="relative flex items-start justify-between gap-3">
-        <h3 className="min-w-0 text-base font-bold text-text transition-colors duration-200 group-hover:text-white">
+      <div className="relative flex items-start justify-between gap-2">
+        <h3 className="min-w-0 text-sm font-bold text-text transition-colors duration-200 sm:text-base sm:group-hover:text-white">
           {label}
         </h3>
 
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-dark text-white shadow-sm transition-colors duration-200 group-hover:bg-white group-hover:text-primary-dark">
-          <Icon size={22} />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-dark text-white shadow-sm transition-colors duration-200 sm:h-12 sm:w-12 sm:rounded-2xl sm:group-hover:bg-white sm:group-hover:text-primary-dark">
+          <Icon size={18} className="sm:h-[22px] sm:w-[22px]" />
         </span>
       </div>
 
-      <div className="relative mt-3">
-        <p className="text-3xl font-extrabold leading-none text-text transition-colors duration-200 group-hover:text-white">
+      <div className="relative mt-2 sm:mt-3">
+        <p className="text-2xl font-extrabold leading-none text-text transition-colors duration-200 sm:text-3xl sm:group-hover:text-white">
           {value}
         </p>
-        <p className="mt-2 text-sm text-text-muted transition-colors duration-200 group-hover:text-white/75">
+        <p className="mt-1.5 line-clamp-2 text-xs text-text-muted transition-colors duration-200 sm:mt-2 sm:text-sm sm:group-hover:text-white/75">
           {description}
         </p>
       </div>
@@ -65,13 +86,33 @@ function StatCard({ label, value, description, icon: Icon }) {
   );
 }
 
-function Heading({ item }) {
+function Tile({ label, value }) {
   return (
-    <div className="flex items-center gap-3">
-      <ProductThumb product={{ name: item.product_name, image: item.image }} size="h-14 w-14" />
-      <div className="min-w-0">
-        <h3 className="truncate font-extrabold text-text">{item.product_name}</h3>
-        <p className="truncate text-xs text-text-muted">{item.group_name} · {item.quantity} unit(s)</p>
+    <div className="min-w-0 rounded-xl border border-line bg-white p-3 sm:bg-cream">
+      <p className="text-xs font-semibold text-text-muted">{label}</p>
+      <p className="mt-1 break-words text-sm font-extrabold text-text">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function Heading({ item: entry }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="shrink-0">
+        <ProductThumb
+          product={{ name: entry.product_name, image: entry.image }}
+          size="h-14 w-14"
+        />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h3 className="truncate font-extrabold text-text">
+          {entry.product_name}
+        </h3>
+        <p className="line-clamp-2 break-words text-xs text-text-muted">
+          {entry.group_name} · {entry.quantity} unit(s)
+        </p>
       </div>
     </div>
   );
@@ -122,20 +163,51 @@ function BankCard() {
       showToast((await settlementService.saveBank(form)).message, "success");
       setSaved(true);
     } catch (error) {
-      showToast(error.response?.data?.message || "Unable to save your account.", "error");
+      showToast(
+        error.response?.data?.message || "Unable to save your account.",
+        "error"
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section className={card}>
-      <h2 className="text-xl font-extrabold text-text">Refund account</h2>
-      <p className="text-sm text-text-muted">Refunds are sent to this account.</p>
-      <form onSubmit={save} className="grid gap-3 sm:grid-cols-3">
-        <input required value={form.bank_name} onChange={set("bank_name")} placeholder="Bank name" className={input} />
-        <input required value={form.account_name} onChange={set("account_name")} placeholder="Account name" className={input} />
-        <input required inputMode="numeric" maxLength={10} value={form.account_number} onChange={set("account_number")} placeholder="10-digit account number" className={input} />
+    <section className={`min-w-0 ${card}`}>
+      <div>
+        <h2 className={sectionTitle}>Refund account</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Refunds are sent to this account.
+        </p>
+      </div>
+
+      <form onSubmit={save} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <input
+          required
+          value={form.bank_name}
+          onChange={set("bank_name")}
+          placeholder="Bank name"
+          autoComplete="off"
+          className={input}
+        />
+        <input
+          required
+          value={form.account_name}
+          onChange={set("account_name")}
+          placeholder="Account name"
+          autoComplete="off"
+          className={input}
+        />
+        <input
+          required
+          inputMode="numeric"
+          maxLength={10}
+          value={form.account_number}
+          onChange={set("account_number")}
+          placeholder="10-digit account number"
+          autoComplete="off"
+          className={input}
+        />
         <button
           type="submit"
           disabled={busy || saved}
@@ -165,41 +237,64 @@ function BankCard() {
   );
 }
 
-function RequestForm({ item, onDone }) {
+function RequestForm({ item: entry, onDone }) {
   const { showToast } = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const penalised = item.after_full_payment;
+  const penalised = entry.after_full_payment;
 
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      const response = await memberService.requestWithdrawal(item.membership_id, reason);
+      const response = await memberService.requestWithdrawal(
+        entry.membership_id,
+        reason
+      );
       showToast(response.message, "success");
       await onDone();
     } catch (error) {
-      showToast(error.response?.data?.message || "Unable to send your request.", "error");
+      showToast(
+        error.response?.data?.message || "Unable to send your request.",
+        "error"
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <article className="space-y-3 rounded-2xl border border-line bg-white p-4">
-      <Heading item={item} />
-      <p className="text-sm text-text-muted">
-        Due {money(item.amount_due)} · Confirmed paid {money(item.amount_paid)}
-        {item.cutoff_date && ` · Withdrawal cutoff ${day(item.cutoff_date)}`}
-      </p>
+    <article className={item}>
+      <Heading item={entry} />
+
+      <div className="grid grid-cols-2 gap-2">
+        <Tile label="Amount due" value={money(entry.amount_due)} />
+        <Tile label="Confirmed paid" value={money(entry.amount_paid)} />
+      </div>
+
+      {entry.cutoff_date && (
+        <p className="text-xs text-text-muted">
+          Withdrawal cutoff {day(entry.cutoff_date)}
+        </p>
+      )}
+
       {!open ? (
-        <button type="button" className={button} onClick={() => setOpen(true)}>Request withdrawal</button>
+        <button
+          type="button"
+          className={`${button} w-full sm:w-auto`}
+          onClick={() => setOpen(true)}
+        >
+          Request withdrawal
+        </button>
       ) : (
         <form onSubmit={submit} className="space-y-3">
           <ul className="list-disc space-y-1 rounded-xl bg-blush py-3 pl-8 pr-3 text-sm text-primary-dark">
             <li>You stay in the group until an admin approves your request.</li>
-            <li>A replacement may take your place within {item.replacement_days} day(s) of approval.</li>
+            <li>
+              A replacement may take your place within {entry.replacement_days}{" "}
+              day(s) of approval.
+            </li>
             <li>Refunds use confirmed payments only and are not automatic.</li>
             <li>
               {penalised
@@ -207,15 +302,43 @@ function RequestForm({ item, onDone }) {
                 : "No withdrawal penalty applies to this request."}
             </li>
           </ul>
-          <textarea required minLength={5} maxLength={500} value={reason} className={input}
-            onChange={(e) => setReason(e.target.value)} placeholder="Why are you leaving?" />
-          <label className="flex gap-2 text-sm text-text">
-            <input type="checkbox" required /> I understand these rules.
+
+          <textarea
+            required
+            minLength={5}
+            maxLength={500}
+            rows={3}
+            value={reason}
+            className={input}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Why are you leaving?"
+          />
+
+          <label className="flex items-start gap-2 text-sm text-text">
+            <input
+              type="checkbox"
+              required
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary-dark"
+            />
+            I understand these rules.
           </label>
-          <button type="submit" disabled={busy} className={button}>Send request</button>
-          <button type="button" className="ml-3 text-sm font-semibold underline" onClick={() => setOpen(false)}>
-            Keep my place
-          </button>
+
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+            <button
+              type="submit"
+              disabled={busy}
+              className={`${button} w-full sm:w-auto`}
+            >
+              Send request
+            </button>
+            <button
+              type="button"
+              className="h-11 text-sm font-semibold underline"
+              onClick={() => setOpen(false)}
+            >
+              Keep my place
+            </button>
+          </div>
         </form>
       )}
     </article>
@@ -226,14 +349,18 @@ export default function Withdrawals() {
   const { pathname } = useLocation();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const groupsPath = pathname.startsWith("/group-leader") ? "/group-leader/dashboard" : "/member/groups";
+  const groupsPath = pathname.startsWith("/group-leader")
+    ? "/group-leader/dashboard"
+    : "/member/groups";
 
   const load = useCallback(async () => {
     setError("");
     try {
       setData((await resolutionService.getMyOverview()).data);
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to load your withdrawals.");
+      setError(
+        err.response?.data?.message || "Unable to load your withdrawals."
+      );
     }
   }, []);
 
@@ -244,7 +371,10 @@ export default function Withdrawals() {
   if (error) {
     return (
       <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">
-        {error} <button type="button" onClick={load} className="font-semibold underline">Try again</button>
+        {error}{" "}
+        <button type="button" onClick={load} className="font-semibold underline">
+          Try again
+        </button>
       </p>
     );
   }
@@ -258,18 +388,29 @@ export default function Withdrawals() {
   ];
 
   return (
-    <div className="space-y-6 lg:space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-text sm:text-3xl">My Withdrawals</h1>
-          <p className="mt-1 text-sm text-text-muted">Leave a group and follow your request.</p>
+    <div className="min-w-0 space-y-5 sm:space-y-6 lg:space-y-8">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-extrabold text-text sm:text-3xl">
+            My Withdrawals
+          </h1>
+          <p className="mt-0.5 text-xs text-text-muted sm:mt-1 sm:text-sm">
+            Leave a group and follow your request.
+          </p>
         </div>
-        <button type="button" onClick={load} className={`inline-flex items-center justify-center gap-2 ${button}`}>
-          <RefreshCw size={17} /> Refresh
+
+        <button
+          type="button"
+          onClick={load}
+          aria-label="Refresh"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-dark text-sm font-semibold text-white transition hover:opacity-90 sm:h-auto sm:w-auto sm:px-5 sm:py-3"
+        >
+          <RefreshCw size={17} />
+          <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {stats.map(([label, value, description, icon]) => (
           <StatCard
             key={label}
@@ -283,52 +424,90 @@ export default function Withdrawals() {
 
       <BankCard />
 
-      <section className={card}>
-        <h2 className="text-xl font-extrabold text-text">Groups you can leave</h2>
+      <section className={panel}>
+        <h2 className={sectionTitle}>Groups you can leave</h2>
         {data.eligible.length === 0 && (
-          <p className="text-sm text-text-muted">None of your memberships can request withdrawal now.</p>
+          <p className={empty}>
+            None of your memberships can request withdrawal now.
+          </p>
         )}
-        <div className="grid gap-4 lg:grid-cols-2">
-          {data.eligible.map((item) => (
-            <RequestForm key={item.membership_id} item={item} onDone={load} />
+        <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2">
+          {data.eligible.map((entry) => (
+            <RequestForm
+              key={entry.membership_id}
+              item={entry}
+              onDone={load}
+            />
           ))}
         </div>
       </section>
 
-      <section className={card}>
-        <h2 className="text-xl font-extrabold text-text">Your requests</h2>
+      <section className={panel}>
+        <h2 className={sectionTitle}>Your requests</h2>
         {data.requests.length === 0 && (
-          <p className="text-sm text-text-muted">
-            You have not requested a withdrawal. <Link to={groupsPath} className="font-semibold underline">View your groups</Link>
+          <p className={empty}>
+            You have not requested a withdrawal.{" "}
+            <Link to={groupsPath} className="font-semibold underline">
+              View your groups
+            </Link>
           </p>
         )}
-        <div className="grid gap-4 lg:grid-cols-2">
-          {data.requests.map((item) => {
-            const [label, style] = STATUS[item.status];
-            const expired = item.status === "awaiting_replacement" && new Date(item.replacement_deadline) < new Date();
+        <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2">
+          {data.requests.map((entry) => {
+            const [label, style] = STATUS[entry.status] || [
+              entry.status,
+              "bg-gray-100 text-gray-600",
+            ];
+            const expired =
+              entry.status === "awaiting_replacement" &&
+              new Date(entry.replacement_deadline) < new Date();
             return (
-              <article key={item.id} className="space-y-3 rounded-2xl border border-line bg-white p-4">
-                <Heading item={item} />
-                <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${style}`}>{label}</span>
-                <p className="text-sm text-text">Request #{item.id}, {day(item.requested_at)}: {item.reason}</p>
-                {item.decision_note && <p className="text-sm text-text-muted">Admin: {item.decision_note}</p>}
-                {item.replacement_deadline && (
-                  <p className="text-sm text-text-muted">Replacement deadline: {day(item.replacement_deadline)}</p>
+              <article key={entry.id} className={item}>
+                <Heading item={entry} />
+
+                <span
+                  className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${style}`}
+                >
+                  {label}
+                </span>
+
+                <p className="break-words text-sm text-text">
+                  Request #{entry.id}, {day(entry.requested_at)}: {entry.reason}
+                </p>
+                {entry.decision_note && (
+                  <p className="break-words text-sm text-text-muted">
+                    Admin: {entry.decision_note}
+                  </p>
+                )}
+                {entry.replacement_deadline && (
+                  <p className="text-sm text-text-muted">
+                    Replacement deadline: {day(entry.replacement_deadline)}
+                  </p>
                 )}
                 {expired && (
                   <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-                    The replacement period has ended. Your group leader or an admin will decide the next step.
+                    The replacement period has ended. Your group leader or an
+                    admin will decide the next step.
                   </p>
                 )}
-                <p className="text-sm text-text">
-                  Confirmed paid {money(item.amount_paid)} · Penalty {money(item.penalty)}
-                </p>
-                {item.refunds.length === 0 ? (
-                  <p className="text-sm text-text-muted">No refund has been recorded yet.</p>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Tile label="Confirmed paid" value={money(entry.amount_paid)} />
+                  <Tile label="Penalty" value={money(entry.penalty)} />
+                </div>
+
+                {entry.refunds.length === 0 ? (
+                  <p className="text-sm text-text-muted">
+                    No refund has been recorded yet.
+                  </p>
                 ) : (
-                  item.refunds.map((refund) => (
-                    <p key={refund.id} className="text-sm font-bold text-text">
-                      Refund {money(refund.amount)}: {refund.status === "confirmed" ? "paid" : "processing"}
+                  entry.refunds.map((refund) => (
+                    <p
+                      key={refund.id}
+                      className="break-words text-sm font-bold text-text"
+                    >
+                      Refund {money(refund.amount)}:{" "}
+                      {refund.status === "confirmed" ? "paid" : "processing"}
                       {refund.reference && ` (ref. ${refund.reference})`}
                     </p>
                   ))

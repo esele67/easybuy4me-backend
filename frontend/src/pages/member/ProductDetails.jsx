@@ -68,6 +68,8 @@ const STYLES = `
 const stepperButton =
   "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-text transition hover:bg-blush disabled:cursor-not-allowed disabled:opacity-40";
 
+// On mobile the image has no frame of its own, so product photos without a
+// background blend straight into the cream panel. The white frame returns at md.
 function ProductImage({ product }) {
   const [failedImage, setFailedImage] = useState("");
   const image = product.image_url;
@@ -77,10 +79,10 @@ function ProductImage({ product }) {
       src={image}
       alt={product.name}
       onError={() => setFailedImage(image)}
-      className="h-full w-full object-contain p-3 sm:p-5"
+      className="h-full w-full rounded-xl object-contain p-1 sm:p-3 md:p-5"
     />
   ) : (
-    <div className="flex h-full w-full items-center justify-center bg-blush text-primary">
+    <div className="flex h-full w-full items-center justify-center bg-transparent text-primary md:bg-blush">
       <Package size={72} strokeWidth={1.3} />
     </div>
   );
@@ -581,7 +583,7 @@ export default function ProductDetails() {
       </Link>
 
       <section className="pd-rise grid gap-5 rounded-2xl border border-line bg-cream p-4 shadow-sm sm:p-6 md:grid-cols-2 md:gap-8">
-        <div className="aspect-square overflow-hidden rounded-2xl border border-line bg-white md:aspect-auto md:min-h-[360px]">
+        <div className="aspect-square overflow-hidden rounded-2xl md:aspect-auto md:min-h-[360px] md:border md:border-line md:bg-white">
           <ProductImage product={product} />
         </div>
 

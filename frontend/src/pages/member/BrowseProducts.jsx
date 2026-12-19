@@ -122,7 +122,7 @@ function ProductImage({ product }) {
       className="h-full w-full object-cover transition duration-300 sm:group-hover:scale-105"
     />
   ) : (
-    <div className="flex h-full items-center justify-center bg-blush text-primary transition-colors duration-200 sm:group-hover:bg-white/20 sm:group-hover:text-white">
+    <div className="flex h-full items-center justify-center bg-cream text-primary transition-colors duration-200 sm:bg-blush sm:group-hover:bg-white/20 sm:group-hover:text-white">
       <Package size={44} strokeWidth={1.4} />
     </div>
   );
@@ -143,10 +143,11 @@ function ProductCard({ product, index, standing, onView }) {
           open();
         }
       }}
-      className="bp-rise group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-line bg-white shadow-sm transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98] sm:rounded-2xl sm:border-primary-dark/15 sm:bg-cream sm:shadow-md sm:hover:-translate-y-0.5 sm:hover:border-primary-dark sm:hover:bg-primary-dark sm:hover:shadow-lg sm:hover:shadow-primary-dark/25"
+      className="bp-rise group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-line bg-cream shadow-sm transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98] sm:rounded-2xl sm:border-primary-dark/15 sm:shadow-md sm:hover:-translate-y-0.5 sm:hover:border-primary-dark sm:hover:bg-primary-dark sm:hover:shadow-lg sm:hover:shadow-primary-dark/25"
       style={{ "--d": `${Math.min(index, 8) * 50}ms` }}
     >
-      <div className="relative aspect-square overflow-hidden bg-blush">
+      {/* Cream on mobile so images without a background blend into the card. */}
+      <div className="relative aspect-square overflow-hidden bg-cream sm:bg-blush">
         <ProductImage product={product} />
 
         {standing && (
@@ -204,12 +205,12 @@ function ProductCard({ product, index, standing, onView }) {
 
 function ProductSkeleton() {
   return (
-    <div className="animate-pulse overflow-hidden rounded-xl border border-line bg-white sm:rounded-2xl sm:bg-cream">
-      <div className="aspect-square bg-blush/60" />
+    <div className="animate-pulse overflow-hidden rounded-xl border border-line bg-cream sm:rounded-2xl">
+      <div className="aspect-square bg-black/5" />
       <div className="space-y-2.5 p-2.5 sm:p-4">
-        <div className="h-3 w-1/3 rounded bg-blush/60" />
-        <div className="h-4 w-4/5 rounded bg-blush/60" />
-        <div className="h-5 w-1/2 rounded bg-blush/60" />
+        <div className="h-3 w-1/3 rounded bg-black/5" />
+        <div className="h-4 w-4/5 rounded bg-black/5" />
+        <div className="h-5 w-1/2 rounded bg-black/5" />
       </div>
     </div>
   );
