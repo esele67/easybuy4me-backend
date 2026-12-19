@@ -935,6 +935,18 @@ export default function MemberContributions() {
                     </span>
                   </div>
 
+                  {item.type === "payment" &&
+                    item.status === "pending" &&
+                    ["withdrawing", "withdrawn"].includes(
+                      membership?.status || item.groupMember?.status
+                    ) && (
+                      <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800 group-hover:bg-white/10 group-hover:text-white">
+                        You are leaving this group. This payment is still waiting
+                        for admin verification. Once it is confirmed, it is added
+                        to your refund.
+                      </p>
+                    )}
+
                   {item.status === "rejected" && item.rejection_reason && (
                     <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
                       Reason for rejection: {item.rejection_reason}

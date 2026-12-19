@@ -1,3 +1,4 @@
+import { z } from "zod";
 import asyncHandler from "../../../utils/asyncHandler.js";
 import ApiError from "../../../utils/ApiError.js";
 
@@ -102,6 +103,23 @@ export const reviewWithdrawal = asyncHandler(async (req, res) => {
       decision === "approve" ? "approved" : "rejected"
     } successfully.`,
     data: { withdrawal },
+  });
+});
+
+export const getReplacementVacancies = asyncHandler(async (req, res) => {
+  const parsed = z.coerce.number().int().positive().optional().safeParse(
+    req.query.product_id || undefined
+  );
+  if (!parsed.success) throw new ApiError(400, "Enter a valid product.");
+
+  const vacancies = await withdrawalService.listReplacementVacancies(req.user, {
+    product_id: parsed.data,
+  });
+
+  res.json({
+    success: true,
+    message: "Replacement vacancies retrieved.",
+    data: { vacancies },
   });
 });
 

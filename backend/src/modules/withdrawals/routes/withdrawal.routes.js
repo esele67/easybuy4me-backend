@@ -14,6 +14,7 @@ import {
   getMyWithdrawalRequests,
   getWithdrawalRequests,
   joinAsReplacement,
+  getReplacementVacancies,
   getOverdueWithdrawals,
   extendReplacementDeadline,
 } from "../controllers/withdrawal.controller.js";
@@ -66,6 +67,13 @@ router.put("/bank-details", asyncHandler(async (req, res) => {
   res.json({ success: true, message: "Refund account saved." });
 }));
 
+// Open places a member can take over. Declared before the "/:id" routes.
+router.get(
+  "/replacement-vacancies",
+  authorize("member", "group_leader"),
+  getReplacementVacancies
+);
+
 router.get("/me", getMyWithdrawalRequests);
 router.get("/overdue", authorize("admin", "super_admin"), getOverdueWithdrawals);
 router.get("/", authorize("admin", "super_admin"), getWithdrawalRequests);
@@ -83,9 +91,24 @@ router.patch("/:id/review", authorize("admin", "super_admin"), asyncHandler(asyn
 
   const { decision, penalty_amount, note } = result.data;
   const id = Number(req.params.id) || 0;
-  if (decision === "approve") await adminService.approve(id, { penalty_amount, note }, req.user);
-  else await adminService.reject(id, note, req.user);
-  res.json({ success: true, message: decision === "approve" ? "Withdrawal approved." : "Withdrawal rejected." });
+  if (decision === "reject") {
+    await adminService.reject(id, note, req.user);
+    return res.json({ success: true, message: "Withdrawal rejected." });
+  }
+
+  const outcome = await adminService.approve(id, { penalty_amount, note }, req.user);
+  const parts = ["Withdrawal approved."];
+  if (outcome.pending_payments > 0) {
+    parts.push(`${outcome.pending_payments} payment(s) from this member are still waiting for verification. Verify them on the Contributions page; the refund updates automatically.`);
+  }
+  parts.push(
+    outcome.refund_created
+      ? `A refund of ₦${Number(outcome.refund_amount).toLocaleString("en-NG")} is now under Refunds > To Pay.`
+      : Number(outcome.refund_amount) > 0
+        ? "The refund for this withdrawal already exists under Refunds."
+        : "No refund exists yet because the member has no confirmed payments. If they have unverified payments, verifying them will create the refund."
+  );
+  res.json({ success: true, message: parts.join(" "), data: outcome });
 }));
 router.patch("/:id/extend", authorize("admin", "super_admin"), extendReplacementDeadline);
 router.post(

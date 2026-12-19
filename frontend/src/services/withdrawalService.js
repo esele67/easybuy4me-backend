@@ -1,4 +1,3 @@
-
 import api from "./api";
 
 const withdrawalService = {
@@ -31,6 +30,22 @@ const withdrawalService = {
       extension_note: extensionNote,
     });
 
+    return response.data;
+  },
+
+  // Member: open places that can be taken over. Optionally for one product.
+  async getVacancies(params = {}) {
+    const response = await api.get("/withdrawals/replacement-vacancies", {
+      params,
+    });
+    return response.data;
+  },
+
+  // Member: take over a place. The id comes from getVacancies().
+  async joinAsReplacement(withdrawalId) {
+    const response = await api.post(
+      `/withdrawals/${withdrawalId}/replacement/join`
+    );
     return response.data;
   },
 };

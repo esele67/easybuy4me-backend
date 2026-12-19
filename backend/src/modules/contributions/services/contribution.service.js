@@ -10,6 +10,7 @@ import {
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
+import { syncRefundAfterPayment } from "./refund.service.js";
 import { evaluateGroup } from "../../purchasing-groups/services/group-review.service.js";
 
 export async function submitContribution(
@@ -286,6 +287,7 @@ export async function listApprovedContributions(query) {
 
 export async function verifyContribution(contributionId, adminUser) {
   let groupId = null;
+  let refundChange = null;
 
   const confirmed = await sequelize.transaction(async (transaction) => {
     const contribution = await Contribution.findByPk(
@@ -326,7 +328,10 @@ export async function verifyContribution(contributionId, adminUser) {
       );
     }
 
-    if (membership.status !== "active") {
+    // A member who is leaving can still have money in the group. Their
+    // unverified payments must stay verifiable so the admin can account for
+    // them and refund the right amount.
+    if (!["active", "withdrawing", "withdrawn"].includes(membership.status)) {
       throw new ApiError(
         400,
         "Payments cannot be verified for an inactive membership."
@@ -370,8 +375,32 @@ export async function verifyContribution(contributionId, adminUser) {
 
     groupId = membership.group_id;
 
+    // Keeps the member's refund in line with the money now confirmed.
+    refundChange = await syncRefundAfterPayment(
+      membership.id,
+      adminUser.id,
+      transaction
+    );
+
     return contribution;
   });
+
+  if (refundChange === "outstanding") {
+    try {
+      const { notifyAdmins } = await import(
+        "../../notifications/services/notification.service.js"
+      );
+      await notifyAdmins({
+        groupId,
+        title: "Refund balance outstanding",
+        message:
+          "A payment from a member who already left was verified after their refund was paid. Open Withdrawals → Refunds to review the extra balance.",
+        key: `outstanding-after-payment:${contributionId}`,
+      });
+    } catch (error) {
+      console.error("Outstanding balance notice failed:", error.message);
+    }
+  }
 
   // A confirmed payment can complete a group, including one that was waiting
   // on a replacement member. Re-check it once the payment is committed. A

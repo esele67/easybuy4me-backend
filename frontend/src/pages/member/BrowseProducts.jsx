@@ -14,6 +14,7 @@ import {
 
 import memberService from "../../services/memberService";
 import useMyGroupStanding from "../../hooks/useMyGroupStanding";
+import ReplacementVacancies from "../../components/groups/ReplacementVacancies";
 
 const PAGE_SIZE = 12;
 
@@ -409,6 +410,18 @@ export default function BrowseProducts() {
           Find products and join purchasing groups to enjoy bulk prices.
         </p>
       </div>
+
+      {/* Places left by withdrawing members. Hidden when there are none. */}
+      <ReplacementVacancies
+        onJoined={(data) => {
+          const membershipId = data?.replacementMembership?.id;
+          navigate(
+            membershipId
+              ? `/member/contributions?membership_id=${membershipId}`
+              : "/member/contributions"
+          );
+        }}
+      />
 
       <section className="scroll-mt-4 space-y-4 sm:space-y-5 sm:rounded-2xl sm:border sm:border-line sm:bg-cream sm:p-6 sm:shadow-sm">
         <div className="hidden gap-4 sm:flex">

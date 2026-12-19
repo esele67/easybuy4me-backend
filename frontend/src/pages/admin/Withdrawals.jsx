@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Banknote, CheckCircle2, ChevronLeft, ChevronRight, Clock, Layers, LogOut, RefreshCw, Search, X,
 } from "lucide-react";
@@ -122,6 +123,19 @@ function Block({ title, rows }) {
         ))}
       </dl>
     </section>
+  );
+}
+
+// Money the member sent that nobody has verified yet. It is not in the refund
+// until an admin verifies it on the Contributions page.
+function PendingPaymentsNotice({ count, total }) {
+  if (!count) return null;
+  return (
+    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+      This member has {count} payment{count === 1 ? "" : "s"} ({money(total)}) waiting for verification.{" "}
+      <Link to="/admin/contributions" className="font-bold underline">Verify or reject them on Contributions</Link>
+      {" "}first. Verified money is added to the refund automatically, and the refund cannot be marked paid until then.
+    </p>
   );
 }
 
@@ -308,6 +322,7 @@ function WithdrawalModal({ id, product, onClose, onChanged, run }) {
         ["Confirmed payments", money(d.money.confirmed_payments)],
         ["Confirmed refunds", money(d.money.confirmed_refunds)],
         ["Net paid", money(net)],
+        ["Awaiting verification", money(d.money.pending_payments)],
         ["Withdrew after full group payment", d.after_full_payment ? "Yes" : "No"],
         ["Penalty kept", money(d.status === "requested" ? deduct : d.penalty)],
       ]} />
@@ -320,6 +335,8 @@ function WithdrawalModal({ id, product, onClose, onChanged, run }) {
 
       <Account account={d.account} />
 
+      <PendingPaymentsNotice count={d.money.pending_payments_count} total={d.money.pending_payments} />
+
       {d.status === "requested" && (
         <div className="space-y-3">
           {d.after_full_payment ? (
@@ -330,6 +347,11 @@ function WithdrawalModal({ id, product, onClose, onChanged, run }) {
           ) : (
             <p className="rounded-xl bg-blush p-3 text-sm text-primary-dark">
               The group had not been fully paid, so no penalty applies.
+            </p>
+          )}
+          {net <= 0 && (
+            <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+              This member has no confirmed payments, so no refund will exist yet. Payments waiting for verification stay pending. Once you verify them, the refund is created for you and appears under Refunds, To pay.
             </p>
           )}
           <textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} rows={3} className={`${inputClass} resize-none`}
@@ -456,6 +478,10 @@ function RefundModal({ refund, onClose, onChanged, run }) {
   return (
     <Modal title={`Refund ${money(current.amount)}`} subtitle={`${current.groupMember?.full_name} · ${current.groupMember?.group?.name}`} onClose={onClose}>
       <Badge status={current.status} />
+
+      {current.status === "pending" && (
+        <PendingPaymentsNotice count={current.pending_payments?.count} total={current.pending_payments?.total} />
+      )}
 
       <Block title="Refund" rows={[
         ["Member", current.groupMember?.full_name], ["Phone", current.groupMember?.phone],

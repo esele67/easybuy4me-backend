@@ -126,7 +126,25 @@ function kindOf(refund) {
   return refund.reason || "other";
 }
 
+// Payments a member has submitted that nobody has verified yet.
+async function pendingPaymentTotals(memberIds) {
+  const totals = new Map();
+  if (!memberIds.length) return totals;
+
+  const rows = await Contribution.findAll({
+    where: { group_member_id: memberIds, type: "payment", status: "pending" },
+    attributes: ["group_member_id", "amount"],
+  });
+  for (const row of rows) {
+    const key = Number(row.group_member_id);
+    const current = totals.get(key) || { count: 0, total: new Decimal(0) };
+    totals.set(key, { count: current.count + 1, total: current.total.plus(row.amount) });
+  }
+  return totals;
+}
+
 async function present(refunds) {
+  const pendingPayments = await pendingPaymentTotals(refunds.map((r) => r.group_member_id));
   const userIds = refunds.map((r) => r.groupMember?.user_id).filter(Boolean);
   const users = userIds.length
     ? await User.findAll({
@@ -145,6 +163,10 @@ async function present(refunds) {
       kind: kindOf(refund),
       breakdown: breakdownOf(refund),
       account,
+      pending_payments: (() => {
+        const found = pendingPayments.get(Number(refund.group_member_id));
+        return { count: found?.count || 0, total: (found?.total || new Decimal(0)).toFixed(2) };
+      })(),
       bank_details_missing: !(account?.bank_name && account?.account_name && account?.account_number),
     };
   });
@@ -184,6 +206,24 @@ export async function confirmRefund(refundId, data, adminUser) {
     if (!found || found.type !== "refund") throw new ApiError(404, "Refund not found.");
     if (found.status !== "pending") {
       throw new ApiError(409, "This refund has already been processed.");
+    }
+
+    // A withdrawing or withdrawn member's unverified payments change what they
+    // are owed. Settle them first so the amount being paid is final.
+    if (found.withdrawal_request_id) {
+      const owner = await GroupMember.findByPk(found.group_member_id, { transaction });
+      if (owner && ["withdrawing", "withdrawn"].includes(owner.status)) {
+        const waiting = await Contribution.count({
+          where: { group_member_id: owner.id, type: "payment", status: "pending" },
+          transaction,
+        });
+        if (waiting > 0) {
+          throw new ApiError(
+            409,
+            `This member still has ${waiting} payment(s) waiting for verification. Verify or reject them on the Contributions page first, then pay the refund.`
+          );
+        }
+      }
     }
 
     // The amount is never taken from the request; it stays as stored.
@@ -385,4 +425,81 @@ export async function createOutstandingRefund(withdrawalId, adminUser) {
       { transaction }
     );
   });
+}
+
+/**
+ * A withdrawing or withdrawn member's payment was just verified, so what they
+ * are owed has changed. Brings the refund into line, inside the caller's
+ * transaction:
+ *  - a pending refund is updated (or rejected if nothing is left),
+ *  - no refund yet: one is created,
+ *  - a refund already paid is never touched; the extra shows up as an
+ *    outstanding balance for the admin.
+ * Returns "updated", "created", "outstanding" or null.
+ */
+export async function syncRefundAfterPayment(membershipId, adminId, transaction) {
+  const member = await GroupMember.findByPk(membershipId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (!member || !["withdrawing", "withdrawn"].includes(member.status)) return null;
+
+  const withdrawal = await WithdrawalRequest.findOne({
+    where: { group_member_id: member.id, status: ["awaiting_replacement", "completed"] },
+    order: [["id", "DESC"]],
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (!withdrawal) return null;
+
+  const net = (await getNetPaid([member.id], transaction)).get(Number(member.id));
+  const penalty = withdrawal.penalty_waived ? new Decimal(0) : new Decimal(withdrawal.penalty_amount || 0);
+  const owed = Decimal.max(net.minus(penalty), 0);
+
+  const linked = await Contribution.findAll({
+    where: { withdrawal_request_id: withdrawal.id, type: "refund", status: LIVE },
+    order: [["id", "ASC"]],
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  const pending = linked.find((r) => r.status === "pending");
+  const paid = linked.some((r) => r.status === "confirmed");
+
+  if (pending) {
+    if (owed.gt(0)) {
+      if (!new Decimal(pending.amount).eq(owed)) {
+        await pending.update({ amount: owed.toFixed(2) }, { transaction });
+      }
+    } else {
+      await pending.update(
+        { status: "rejected", rejection_reason: "Nothing is left to refund after the penalty." },
+        { transaction }
+      );
+    }
+    await withdrawal.update({ refund_amount: owed.toFixed(2) }, { transaction });
+    return "updated";
+  }
+
+  if (paid) return owed.gt(0) ? "outstanding" : null;
+
+  if (owed.gt(0)) {
+    await Contribution.create(
+      {
+        group_member_id: member.id,
+        type: "refund",
+        reason: "withdrawal",
+        amount: owed.toFixed(2),
+        method: "bank_transfer", // replaced with the real method when paid
+        payment_date: lagosToday(),
+        status: "pending",
+        submitted_by: adminId,
+        withdrawal_request_id: withdrawal.id,
+      },
+      { transaction }
+    );
+    await withdrawal.update({ refund_amount: owed.toFixed(2) }, { transaction });
+    return "created";
+  }
+
+  return null;
 }

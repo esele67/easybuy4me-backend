@@ -31,6 +31,14 @@ export async function detail(id) {
     }),
   ]);
   const { records, ...money } = await finances(member, withdrawal);
+  const waiting = await Contribution.findAll({
+    where: { group_member_id: member.id, type: "payment", status: "pending" },
+    attributes: ["amount"],
+  });
+  money.pending_payments = waiting
+    .reduce((sum, r) => sum.plus(r.amount), new Decimal(0))
+    .toFixed(2);
+  money.pending_payments_count = waiting.length;
   const penaltyKept = withdrawal.penalty_waived ? new Decimal(0) : new Decimal(withdrawal.penalty_amount || 0);
 
   return {
@@ -93,11 +101,13 @@ export async function approve(id, { penalty_amount, note }, admin) {
       throw new ApiError(400, "Say why the penalty differs from the group's rule.");
     }
 
-    // Only confirmed money counts.
-    await Contribution.update(
-      { status: "rejected", rejection_reason: "Member is withdrawing from the group." },
-      { where: { group_member_id: member.id, type: "payment", status: "pending" }, transaction }
-    );
+    // Only confirmed money counts towards the refund. Payments still waiting for
+    // verification are NOT rejected: the admin can verify them afterwards, and
+    // the refund then grows to include them.
+    const waitingPayments = await Contribution.count({
+      where: { group_member_id: member.id, type: "payment", status: "pending" },
+      transaction,
+    });
     const net = new Decimal((await finances(member, withdrawal, transaction)).net_paid);
     if (penalty.gt(Decimal.max(net, 0))) {
       throw new ApiError(400, "The penalty cannot be more than the confirmed payments.");
@@ -110,7 +120,8 @@ export async function approve(id, { penalty_amount, note }, admin) {
       ...lock(transaction),
     });
 
-    if (refund.gt(0) && !existingRefund) {
+    const refundCreated = refund.gt(0) && !existingRefund;
+    if (refundCreated) {
       await Contribution.create(
         {
           group_member_id: member.id,
@@ -143,7 +154,7 @@ export async function approve(id, { penalty_amount, note }, admin) {
       },
       { transaction }
     );
-    return { member, group, penalty, refund };
+    return { member, group, penalty, refund, refundCreated, waitingPayments };
   });
 
   await evaluateGroup(done.group.id);
@@ -155,6 +166,13 @@ export async function approve(id, { penalty_amount, note }, admin) {
       (done.refund.gt(0) ? ` Expect your refund of ${naira(done.refund)} soon.` : ""),
     key: `withdrawal-approved:${id}`,
   });
+
+  // The route shows this to the admin, so a missing refund is never a mystery.
+  return {
+    refund_amount: done.refund.toFixed(2),
+    refund_created: done.refundCreated,
+    pending_payments: done.waitingPayments,
+  };
 }
 
 export async function reject(id, note, admin) {

@@ -27,6 +27,7 @@ import {
   PaymentProgress,
 } from "../../components/groups/PaymentStatus";
 import useMyGroupStanding from "../../hooks/useMyGroupStanding";
+import ReplacementVacancies from "../../components/groups/ReplacementVacancies";
 
 const formatCurrency = (amount) =>
   new Intl.NumberFormat("en-NG", {
@@ -644,6 +645,17 @@ export default function ProductDetails() {
           </div>
         </div>
       </section>
+
+      {/* Places left by withdrawing members. Hidden when there are none. */}
+      <ReplacementVacancies
+        productId={id}
+        onJoined={() =>
+          Promise.all([
+            refreshStanding({ silent: true }),
+            loadProductDetails({ silent: true }),
+          ])
+        }
+      />
 
       <section className="space-y-5 rounded-2xl border border-white/50 bg-cream p-4 shadow-md sm:p-6">
         <SectionHeading

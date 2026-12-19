@@ -8,8 +8,10 @@ import {
   WithdrawalRequest,
   Contribution,
   CooperativeMember,
+  Product,
   User,
 } from "../../../models/index.js";
+import { WithdrawalResolution } from "../../../models/withdrawalResolution.js";
 
 import ApiError from "../../../utils/ApiError.js";
 import { finances } from "./resolution.service.js";
@@ -321,6 +323,135 @@ export async function reviewWithdrawal(
   });
 }
 
+// Statuses that mean the admin is settling the place, so it cannot be taken.
+const BLOCKING_RESOLUTIONS = [
+  "pending_admin_review",
+  "info_requested",
+  "refund_approved",
+  "refund_completed",
+  "reduction_approved",
+];
+
+/**
+ * Open places a member can take over, found without knowing any withdrawal id.
+ * The withdrawing member's identity is never returned. Each row says whether
+ * THIS member may take it, and why not, using the same rules as
+ * joinAsReplacement, which still re-checks everything when the member joins.
+ */
+export async function listReplacementVacancies(currentUser, { product_id } = {}) {
+  const now = new Date();
+
+  const requests = await WithdrawalRequest.findAll({
+    where: {
+      status: "awaiting_replacement",
+      replacement_member_id: null,
+      [Op.or]: [
+        { replacement_deadline: null },
+        { replacement_deadline: { [Op.gt]: now } },
+      ],
+    },
+    include: [
+      {
+        model: GroupMember,
+        as: "groupMember",
+        required: true,
+        where: { status: "withdrawing" },
+        attributes: ["id", "group_id", "user_id", "quantity", "amount_due"],
+        include: [
+          {
+            model: PurchasingGroup,
+            as: "group",
+            required: true,
+            where: {
+              status: "open",
+              ...(product_id ? { product_id } : {}),
+            },
+            include: [
+              { model: Product, as: "product", attributes: ["id", "name", "image_url", "unit"] },
+              { model: User, as: "leader", attributes: ["id", "full_name"] },
+            ],
+          },
+        ],
+      },
+    ],
+    order: [["replacement_deadline", "ASC"]],
+  });
+
+  // A place being settled by an admin is not available.
+  const blocked = requests.length
+    ? await WithdrawalResolution.findAll({
+        where: {
+          withdrawal_request_id: requests.map((r) => r.id),
+          status: BLOCKING_RESOLUTIONS,
+        },
+        attributes: ["withdrawal_request_id"],
+      })
+    : [];
+  const blockedIds = new Set(blocked.map((b) => Number(b.withdrawal_request_id)));
+
+  const visible = requests.filter(
+    (r) =>
+      !blockedIds.has(Number(r.id)) &&
+      Number(r.groupMember.user_id) !== Number(currentUser.id)
+  );
+  if (!visible.length) return [];
+
+  const groupIds = [...new Set(visible.map((r) => Number(r.groupMember.group_id)))];
+  const [mine, cooperativeRows] = await Promise.all([
+    GroupMember.findAll({
+      where: { user_id: currentUser.id, group_id: groupIds },
+      attributes: ["group_id"],
+    }),
+    CooperativeMember.findAll({
+      where: { user_id: currentUser.id, status: "active" },
+      attributes: ["cooperative_id"],
+    }),
+  ]);
+  const myGroups = new Set(mine.map((m) => Number(m.group_id)));
+  const myCooperatives = new Set(cooperativeRows.map((c) => Number(c.cooperative_id)));
+
+  return visible.map((request) => {
+    const member = request.groupMember;
+    const group = member.group;
+
+    let reason = null;
+    if (myGroups.has(Number(group.id))) {
+      reason = "You already have a membership record in this group.";
+    } else if (
+      (group.join_policy === "cooperative_members" ||
+        group.visibility === "cooperative_members") &&
+      !(group.cooperative_id && myCooperatives.has(Number(group.cooperative_id)))
+    ) {
+      reason = "Only members of this group's cooperative can join it.";
+    } else if (Number(member.quantity) > Number(group.max_units_per_member)) {
+      reason = `This group now allows a maximum of ${group.max_units_per_member} unit(s) per member.`;
+    }
+
+    return {
+      withdrawal_id: request.id,
+      replacement_deadline: request.replacement_deadline,
+      quantity: member.quantity,
+      amount_due: member.amount_due,
+      eligible: reason === null,
+      reason,
+      group: {
+        id: group.id,
+        name: group.name,
+        bulk_price: group.bulk_price,
+        leader_name: group.leader?.full_name || null,
+      },
+      product: group.product
+        ? {
+            id: group.product.id,
+            name: group.product.name,
+            image_url: group.product.image_url,
+            unit: group.product.unit,
+          }
+        : null,
+    };
+  });
+}
+
 export async function joinAsReplacement(
   withdrawalId,
   currentUser
@@ -453,22 +584,8 @@ export async function joinAsReplacement(
       );
     }
 
-    // Unverified payments can no longer be verified once the place is replaced.
-    await Contribution.update(
-      {
-        status: "rejected",
-        rejection_reason:
-          "Membership was withdrawn and replaced before payment verification.",
-      },
-      {
-        where: {
-          group_member_id: originalMembership.id,
-          type: "payment",
-          status: "pending",
-        },
-        transaction,
-      }
-    );
+    // Payments still waiting for verification are left as they are. The admin
+    // can verify them after the replacement, and the refund then includes them.
 
     // One set of financial rules for the whole flow: confirmed payments
     // minus confirmed refunds minus the penalty kept at approval.
