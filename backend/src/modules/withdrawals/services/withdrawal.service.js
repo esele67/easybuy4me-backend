@@ -7,10 +7,12 @@ import {
   PurchasingGroup,
   WithdrawalRequest,
   Contribution,
+  CooperativeMember,
   User,
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
+import { finances } from "./resolution.service.js";
 
 export async function requestWithdrawal(membershipId, reason, currentUser) {
   return sequelize.transaction(async (transaction) => {
@@ -399,6 +401,42 @@ export async function joinAsReplacement(
       );
     }
 
+    // Same restrictions as a normal member: cooperative groups only take
+    // active members of that cooperative.
+    if (
+      group.join_policy === "cooperative_members" ||
+      group.visibility === "cooperative_members"
+    ) {
+      const cooperativeMember = group.cooperative_id
+        ? await CooperativeMember.findOne({
+            where: {
+              cooperative_id: group.cooperative_id,
+              user_id: currentUser.id,
+              status: "active",
+            },
+            transaction,
+          })
+        : null;
+
+      if (!cooperativeMember) {
+        throw new ApiError(
+          403,
+          "Only members of this group's cooperative can join it."
+        );
+      }
+    }
+
+    // The replacement inherits the quantity, so it must still be allowed.
+    if (
+      Number(originalMembership.quantity) >
+      Number(group.max_units_per_member)
+    ) {
+      throw new ApiError(
+        400,
+        `This group now allows a maximum of ${group.max_units_per_member} unit(s) per member.`
+      );
+    }
+
     const existingMembership = await GroupMember.findOne({
       where: {
         group_id: group.id,
@@ -415,38 +453,86 @@ export async function joinAsReplacement(
       );
     }
 
-    // Calculate the original member's eligible refund.
-    // Only confirmed payments count. Previously confirmed refunds
-    // are deducted to prevent refunding the same money twice.
-    const financialRecords = await Contribution.findAll({
-      where: {
-        group_member_id: originalMembership.id,
-        status: "confirmed",
+    // Unverified payments can no longer be verified once the place is replaced.
+    await Contribution.update(
+      {
+        status: "rejected",
+        rejection_reason:
+          "Membership was withdrawn and replaced before payment verification.",
       },
-      attributes: ["type", "amount"],
+      {
+        where: {
+          group_member_id: originalMembership.id,
+          type: "payment",
+          status: "pending",
+        },
+        transaction,
+      }
+    );
+
+    // One set of financial rules for the whole flow: confirmed payments
+    // minus confirmed refunds minus the penalty kept at approval.
+    const money = await finances(originalMembership, withdrawal, transaction);
+    const eligible = new Decimal(money.eligible_refund);
+
+    const linkedRefunds = await Contribution.findAll({
+      where: {
+        withdrawal_request_id: withdrawal.id,
+        type: "refund",
+        status: ["pending", "confirmed"],
+      },
+      order: [["id", "ASC"]],
       transaction,
+      lock: transaction.LOCK.UPDATE,
     });
 
-    let confirmedPayments = new Decimal(0);
-    let confirmedRefunds = new Decimal(0);
+    const pendingRefund = linkedRefunds.find((r) => r.status === "pending");
+    const paidRefunds = linkedRefunds.filter((r) => r.status === "confirmed");
 
-    for (const record of financialRecords) {
-      if (record.type === "payment") {
-        confirmedPayments = confirmedPayments.plus(record.amount);
-      } else if (record.type === "refund") {
-        confirmedRefunds = confirmedRefunds.plus(record.amount);
+    let refundAmount;
+    let unrefundedBalance = new Decimal(0);
+
+    if (pendingRefund) {
+      refundAmount = eligible;
+      if (eligible.gt(0)) {
+        if (!new Decimal(pendingRefund.amount).eq(eligible)) {
+          await pendingRefund.update(
+            { amount: eligible.toFixed(2) },
+            { transaction }
+          );
+        }
+      } else {
+        await pendingRefund.update(
+          {
+            status: "rejected",
+            rejection_reason: "Nothing is left to refund after the penalty.",
+          },
+          { transaction }
+        );
       }
+    } else if (paidRefunds.length) {
+      // A paid refund is a finished payment record and is never altered.
+      refundAmount = paidRefunds.reduce(
+        (sum, r) => sum.plus(r.amount),
+        new Decimal(0)
+      );
+      // Anything above zero is shown to admins as an outstanding balance.
+      unrefundedBalance = eligible;
+    } else {
+      refundAmount = eligible;
     }
-
-    const refundAmount = Decimal.max(
-      confirmedPayments.minus(confirmedRefunds),
-      0
-    ).toFixed(2);
 
     const now = new Date();
 
-    // Create the replacement membership using the original
-    // member's reserved quantity and amount due.
+    await originalMembership.update(
+      {
+        status: "withdrawn",
+        left_at: now,
+      },
+      { transaction }
+    );
+
+    // The replacement takes over the original member's units.
     const replacementMembership = await GroupMember.create(
       {
         group_id: group.id,
@@ -464,38 +550,31 @@ export async function joinAsReplacement(
       { transaction }
     );
 
-    // The replacement now takes over the original member's units.
-    await originalMembership.update(
-      {
-        status: "withdrawn",
-        left_at: now,
+    // The vacancy is filled, never added to: reserved units must stay within the target.
+    const reservedMembers = await GroupMember.findAll({
+      where: {
+        group_id: group.id,
+        status: { [Op.in]: ["active", "withdrawing"] },
       },
-      { transaction }
+      attributes: ["quantity"],
+      transaction,
+    });
+    const reserved = reservedMembers.reduce(
+      (total, member) => total + Number(member.quantity),
+      0
     );
-
-    // Prevent unverified payments from being verified after
-    // the original membership has been withdrawn.
-    await Contribution.update(
-      {
-        status: "rejected",
-        rejection_reason:
-          "Membership was withdrawn and replaced before payment verification.",
-      },
-      {
-        where: {
-          group_member_id: originalMembership.id,
-          type: "payment",
-          status: "pending",
-        },
-        transaction,
-      }
-    );
+    if (reserved > Number(group.target_quantity)) {
+      throw new ApiError(
+        409,
+        "This group has no free place for a replacement."
+      );
+    }
 
     await withdrawal.update(
       {
         status: "completed",
         replacement_member_id: replacementMembership.id,
-        refund_amount: refundAmount,
+        refund_amount: refundAmount.toFixed(2),
         completed_at: now,
       },
       { transaction }
@@ -504,7 +583,8 @@ export async function joinAsReplacement(
     return {
       withdrawal,
       replacementMembership,
-      refundAmount,
+      refundAmount: refundAmount.toFixed(2),
+      unrefundedBalance: unrefundedBalance.toFixed(2),
     };
   });
 }

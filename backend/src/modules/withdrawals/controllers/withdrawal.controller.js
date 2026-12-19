@@ -12,6 +12,7 @@ import {
 
 import * as withdrawalService from "../services/withdrawal.service.js";
 import { evaluateGroupForMembership } from "../../purchasing-groups/services/group-review.service.js";
+import { notifyAdmins } from "../../notifications/services/notification.service.js";
 
 function validate(schema, data) {
   const result = schema.safeParse(data);
@@ -113,6 +114,30 @@ export const joinAsReplacement = asyncHandler(async (req, res) => {
     id,
     req.user
   );
+
+  // Runs only after the replacement transaction has committed. The old
+  // member no longer blocks the group; the normal review rules still decide
+  // whether the group qualifies.
+  try {
+    await evaluateGroupForMembership(result.replacementMembership.id);
+  } catch (error) {
+    console.error("Group re-evaluation after replacement failed:", error);
+  }
+
+  // Money still owed after an already-paid refund must not stay hidden.
+  if (Number(result.unrefundedBalance) > 0) {
+    try {
+      await notifyAdmins({
+        groupId: result.replacementMembership.group_id,
+        title: "Refund balance outstanding",
+        message:
+          "A replaced member is owed more than the refund already paid. Open Withdrawals → Refunds to review it.",
+        key: `outstanding-balance:${result.withdrawal.id}`,
+      });
+    } catch (error) {
+      console.error("Outstanding balance notice failed:", error);
+    }
+  }
 
   res.status(201).json({
     success: true,

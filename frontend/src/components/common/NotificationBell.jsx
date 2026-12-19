@@ -44,6 +44,8 @@ export default function NotificationBell({ className }) {
           ? `/admin/groups/${item.group_id}`
           : `/admin/groups/${item.group_id}`;
     }
+    // Bank-detail requests open the page where the refund account is managed.
+    if (/bank details/i.test(item.title)) return "/account/bank";
     const base = user?.role === "group_leader" ? "/group-leader" : "/member";
     return `${base}/groups/${item.group_id}`;
   };

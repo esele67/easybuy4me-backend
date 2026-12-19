@@ -10,6 +10,7 @@ import {
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
+import { evaluateGroup } from "../../purchasing-groups/services/group-review.service.js";
 
 export async function submitContribution(
   membershipId,
@@ -284,7 +285,9 @@ export async function listApprovedContributions(query) {
 }
 
 export async function verifyContribution(contributionId, adminUser) {
-  return sequelize.transaction(async (transaction) => {
+  let groupId = null;
+
+  const confirmed = await sequelize.transaction(async (transaction) => {
     const contribution = await Contribution.findByPk(
       contributionId,
       {
@@ -365,8 +368,23 @@ export async function verifyContribution(contributionId, adminUser) {
       { transaction }
     );
 
+    groupId = membership.group_id;
+
     return contribution;
   });
+
+  // A confirmed payment can complete a group, including one that was waiting
+  // on a replacement member. Re-check it once the payment is committed. A
+  // failed check must not undo a payment that was already confirmed.
+  if (groupId) {
+    try {
+      await evaluateGroup(groupId);
+    } catch (error) {
+      console.error("Group re-evaluation after payment failed:", error.message);
+    }
+  }
+
+  return confirmed;
 }
 
 export async function rejectContribution(

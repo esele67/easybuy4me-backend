@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
-  Check,
   CheckCircle2,
   ClipboardList,
   Clock,
-  Loader2,
   RefreshCw,
   XCircle,
 } from "lucide-react";
@@ -66,7 +64,6 @@ const STATUS = {
   cancelled: ["Cancelled", "bg-gray-100 text-gray-600"],
 };
 
-const EMPTY_BANK = { bank_name: "", account_name: "", account_number: "" };
 
 // Same stat card as the Contributions and admin pages.
 function StatCard({ label, value, description, icon: Icon, index = 0 }) {
@@ -135,11 +132,11 @@ function Heading({ item: entry }) {
   );
 }
 
+// Bank details are edited in one place only: Account > Bank details
+// (/account/bank). This card shows what is on file and links there.
 function BankCard() {
-  const { showToast } = useToast();
-  const [form, setForm] = useState(EMPTY_BANK);
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [bank, setBank] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -147,109 +144,42 @@ function BankCard() {
     settlementService
       .getBank()
       .then((response) => {
-        if (!active) return;
-
-        const data = response?.data || {};
-        const loaded = {
-          bank_name: data.bank_name ?? "",
-          account_name: data.account_name ?? "",
-          account_number: data.account_number ?? "",
-        };
-
-        setForm(loaded);
-        // Details already on file count as saved until the member edits them.
-        setSaved(Boolean(loaded.account_number));
+        if (active) setBank(response?.data || {});
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setFailed(true);
+      });
 
     return () => {
       active = false;
     };
   }, []);
 
-  // Editing any field means the saved details no longer match the form.
-  const set = (key) => (event) => {
-    setForm({ ...form, [key]: event.target.value });
-    setSaved(false);
-  };
-
-  const save = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      showToast((await settlementService.saveBank(form)).message, "success");
-      setSaved(true);
-    } catch (error) {
-      showToast(
-        error.response?.data?.message || "Unable to save your account.",
-        "error"
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const number = String(bank?.account_number || "");
+  const hasDetails = Boolean(number);
 
   return (
     <section className={`min-w-0 ${card}`}>
-      <div>
-        <h2 className={sectionTitle}>Refund account</h2>
-        <p className="mt-1 text-sm text-text-muted">
-          Refunds are sent to this account.
-        </p>
-      </div>
-
-      <form onSubmit={save} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <input
-          required
-          value={form.bank_name}
-          onChange={set("bank_name")}
-          placeholder="Bank name"
-          autoComplete="off"
-          className={input}
-        />
-        <input
-          required
-          value={form.account_name}
-          onChange={set("account_name")}
-          placeholder="Account name"
-          autoComplete="off"
-          className={input}
-        />
-        <input
-          required
-          inputMode="numeric"
-          maxLength={10}
-          value={form.account_number}
-          onChange={set("account_number")}
-          placeholder="10-digit account number"
-          autoComplete="off"
-          className={input}
-        />
-        <button
-          type="submit"
-          disabled={busy || saved}
-          aria-live="polite"
-          className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed ${
-            saved
-              ? "bg-green-100 text-green-700"
-              : "bg-primary-dark text-white disabled:opacity-50"
-          }`}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className={sectionTitle}>Refund account</h2>
+          <p className="mt-1 break-words text-sm text-text-muted">
+            {failed
+              ? "We couldn't load your account details."
+              : !bank
+                ? "Loading..."
+                : hasDetails
+                  ? `${bank.bank_name} · ${bank.account_name} · ending ${number.slice(-4)}`
+                  : "No refund account yet. Add one so a refund can be paid without delay."}
+          </p>
+        </div>
+        <Link
+          to="/account/bank"
+          className="inline-flex items-center justify-center rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white"
         >
-          {busy ? (
-            <>
-              <Loader2 size={17} className="animate-spin" />
-              Saving...
-            </>
-          ) : saved ? (
-            <>
-              <Check size={17} />
-              Saved
-            </>
-          ) : (
-            "Save account"
-          )}
-        </button>
-      </form>
+          {hasDetails ? "Manage bank details" : "Add bank details"}
+        </Link>
+      </div>
     </section>
   );
 }

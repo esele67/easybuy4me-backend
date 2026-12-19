@@ -31,6 +31,13 @@ const BADGES = {
   reduction_approved: "bg-green-100 text-green-700",
 };
 const LABELS = { pending: "To pay", confirmed: "Paid", confirmed_refund: "Paid" };
+const KIND_LABELS = {
+  withdrawal: "Withdrawal",
+  balance: "Additional balance",
+  surplus: "Surplus",
+  shortfall: "Shortfall",
+  other: "Other",
+};
 
 const mutedCell = "text-text-muted transition-colors group-hover/row:text-white/80";
 const inputClass = "w-full rounded-xl border border-line bg-white px-4 py-3 text-sm outline-none focus:border-primary";
@@ -48,6 +55,8 @@ const day = (value) => {
 };
 const readable = (value) => String(value || "").replaceAll("_", " ");
 const errorText = (error) => error?.response?.data?.message || error?.message || "Something went wrong. Please try again.";
+const todayInLagos = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
+const refundList = (response) => response?.data?.refunds || [];
 
 function Badge({ status }) {
   return (
@@ -116,12 +125,93 @@ function Block({ title, rows }) {
   );
 }
 
-function Account({ account }) {
-  const missing = !account?.account_number;
+// Figures come from the backend. Nothing is recalculated here.
+function Breakdown({ breakdown }) {
+  if (!breakdown) return null;
+  const rows = [
+    ["Original eligible refund", money(breakdown.original_eligible), ""],
+    ["Withdrawal penalty", `-${money(breakdown.penalty)}`, "text-red-600"],
+    ["Final amount payable", money(breakdown.final_payable), "font-extrabold text-primary-dark"],
+  ];
   return (
-    <Block title="Refund account" rows={missing
-      ? [["Account", "The member has not added bank details yet. Pay by another agreed method."]]
-      : [["Bank", account.bank_name], ["Account name", account.account_name], ["Account number", account.account_number]]} />
+    <section className="rounded-2xl border border-line bg-white p-4">
+      <h3 className="mb-3 font-extrabold text-text">Refund breakdown</h3>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-text-muted">
+            <th className="pb-2 font-semibold">Description</th>
+            <th className="pb-2 text-right font-semibold">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, value, extra], index) => (
+            <tr key={label} className={index === rows.length - 1 ? "border-t border-line" : ""}>
+              <td className={`py-2 ${extra}`}>{label}</td>
+              <td className={`py-2 text-right font-semibold ${extra}`}>{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Account({ account, children }) {
+  const missing = !(account?.bank_name && account?.account_name && account?.account_number);
+  return (
+    <div className="space-y-3">
+      <Block title="Refund account" rows={missing
+        ? [["Account", "The member has not added complete bank details yet."]]
+        : [["Bank", account.bank_name], ["Account name", account.account_name], ["Account number", account.account_number]]} />
+      {children}
+    </div>
+  );
+}
+
+// Paid refunds whose member is still owed money. Figures come from the backend.
+function OutstandingPanel({ items, run, onChanged }) {
+  const [busyId, setBusyId] = useState(null);
+  if (!items.length) return null;
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+      <div>
+        <h3 className="font-extrabold text-amber-900">Outstanding balances after a paid refund</h3>
+        <p className="mt-1 text-sm text-amber-800">
+          These members were already refunded but are still owed more. Creating a refund adds the extra amount to To Pay. The paid refund is not changed.
+        </p>
+      </div>
+      {items.map((item) => (
+        <div key={item.withdrawal_id} className="space-y-3 rounded-xl border border-amber-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-bold text-text">{item.member_name} · {item.group_name}</p>
+            <p className="text-sm font-extrabold text-primary-dark">{money(item.additional_owed)} still owed</p>
+          </div>
+          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            {[
+              ["Originally eligible", money(item.original_eligible)],
+              ["Penalty kept", money(item.penalty)],
+              ["Already paid", money(item.already_paid)],
+              ["Additional owed", money(item.additional_owed)],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-text-muted">{label}</dt>
+                <dd className="mt-1 font-semibold text-text">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-text-muted">{item.reason}</p>
+          <button type="button" disabled={busyId === item.withdrawal_id} className={primaryButton}
+            onClick={async () => {
+              setBusyId(item.withdrawal_id);
+              await run(() => settlementService.createOutstandingRefund(item.withdrawal_id), onChanged);
+              setBusyId(null);
+            }}>
+            {busyId === item.withdrawal_id ? "Creating..." : "Create refund for balance"}
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -129,26 +219,47 @@ function Account({ account }) {
 function RefundForm({ refund, onDone, run }) {
   const [method, setMethod] = useState("bank_transfer");
   const [reference, setReference] = useState("");
+  const [paymentDate, setPaymentDate] = useState(todayInLagos());
+  const [busy, setBusy] = useState(false);
 
   return (
     <form className="space-y-3 rounded-2xl border border-line bg-white p-4"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
-        run(() => settlementService.confirmRefund(refund.id, { method, reference: reference.trim() || null }), onDone);
+        if (busy) return;
+        setBusy(true);
+        await run(
+          () => settlementService.confirmRefund(refund.id, {
+            method,
+            reference: reference.trim() || null,
+            payment_date: paymentDate,
+          }),
+          onDone
+        );
+        setBusy(false);
       }}>
       <p className="text-sm font-semibold text-primary-dark">
         Send {money(refund.amount)} first, then mark it as refunded. The member is notified.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <select value={method} onChange={(e) => setMethod(e.target.value)} className={inputClass} aria-label="Method">
-          <option value="bank_transfer">Bank transfer</option>
-          <option value="cash">Cash</option>
-          <option value="pos">POS</option>
-          <option value="other">Other</option>
-        </select>
-        <input value={reference} maxLength={80} onChange={(e) => setReference(e.target.value)} className={inputClass} placeholder="Reference (optional)" />
+        <label className="block text-xs font-semibold uppercase tracking-wide text-text-muted">
+          Payment method
+          <select value={method} onChange={(e) => setMethod(e.target.value)} className={`${inputClass} mt-1 normal-case`} aria-label="Method">
+            <option value="bank_transfer">Bank transfer</option>
+            <option value="cash">Cash</option>
+            <option value="pos">POS</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label className="block text-xs font-semibold uppercase tracking-wide text-text-muted">
+          Date the money was sent
+          <input type="date" required max={todayInLagos()} value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className={`${inputClass} mt-1`} />
+        </label>
       </div>
-      <button type="submit" className={primaryButton}>Mark as refunded</button>
+      <input value={reference} maxLength={80} onChange={(e) => setReference(e.target.value)} className={inputClass} placeholder="Reference (optional)" />
+      <button type="submit" disabled={busy || !paymentDate} className={primaryButton}>
+        {busy ? "Saving..." : "Mark as refunded"}
+      </button>
     </form>
   );
 }
@@ -186,7 +297,7 @@ function WithdrawalModal({ id, product, onClose, onChanged, run }) {
         <div>
           <p className="text-sm font-semibold text-text-muted">Refund to the member</p>
           <p className="mt-1 text-2xl font-extrabold text-primary-dark">
-            {money(d.status === "requested" ? Math.max(net - deduct, 0) : d.money.eligible_refund)}
+            {money(d.status === "requested" ? Math.max(net - deduct, 0) : d.refund_amount)}
           </p>
         </div>
         <Badge status={d.status} />
@@ -235,10 +346,14 @@ function WithdrawalModal({ id, product, onClose, onChanged, run }) {
 
       {d.refunds.map((refund) =>
         refund.status === "pending" ? (
-          <RefundForm key={refund.id} refund={refund} run={run} onDone={after} />
+          <div key={refund.id} className="space-y-5">
+            <Breakdown breakdown={refund.breakdown} />
+            <RefundForm refund={refund} run={run} onDone={after} />
+          </div>
         ) : (
           <Block key={refund.id} title="Refund paid" rows={[
-            ["Amount", money(refund.amount)], ["Method", readable(refund.method)], ["Reference", refund.reference],
+            ["Amount", money(refund.amount)], ["Method", readable(refund.method)],
+            ["Payment date", day(refund.payment_date)], ["Reference", refund.reference],
           ]} />
         )
       )}
@@ -307,17 +422,70 @@ function ResolutionModal({ id, onClose, onChanged, run }) {
 }
 
 function RefundModal({ refund, onClose, onChanged, run }) {
+  const [fresh, setFresh] = useState(null);
+  const [loadingFresh, setLoadingFresh] = useState(false);
+  const [asking, setAsking] = useState(false);
+
+  // Always show the latest bank details, not the copy from when the list loaded.
+  const reload = useCallback(async () => {
+    setLoadingFresh(true);
+    try {
+      setFresh((await settlementService.getRefund(refund.id)).data?.refund || null);
+    } catch {
+      // The row from the list stays on screen.
+    } finally {
+      setLoadingFresh(false);
+    }
+  }, [refund.id]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const current = fresh || refund;
+  const isWithdrawal = current.kind === "withdrawal";
+  const detailsMissing = !(current.account?.bank_name && current.account?.account_name && current.account?.account_number);
+  const requestType = detailsMissing ? "missing" : "correction";
+
+  const ask = async () => {
+    setAsking(true);
+    await run(() => settlementService.requestBankDetails(current.id, requestType), async () => {});
+    setAsking(false);
+  };
+
   return (
-    <Modal title={`Refund ${money(refund.amount)}`} subtitle={`${refund.groupMember?.full_name} · ${refund.groupMember?.group?.name}`} onClose={onClose}>
-      <Badge status={refund.status} />
+    <Modal title={`Refund ${money(current.amount)}`} subtitle={`${current.groupMember?.full_name} · ${current.groupMember?.group?.name}`} onClose={onClose}>
+      <Badge status={current.status} />
+
       <Block title="Refund" rows={[
-        ["Member", refund.groupMember?.full_name], ["Phone", refund.groupMember?.phone],
-        ["Reason", refund.withdrawal_request_id ? "Withdrawal" : readable(refund.reason)],
-        ["Created", day(refund.createdAt)],
-        ...(refund.status === "confirmed" ? [["Method", readable(refund.method)], ["Reference", refund.reference]] : []),
+        ["Member", current.groupMember?.full_name], ["Phone", current.groupMember?.phone],
+        ["Group", current.groupMember?.group?.name],
+        ["Type", KIND_LABELS[current.kind] || readable(current.reason)],
+        ["Created", day(current.createdAt)],
+        ...(current.kind === "balance" ? [["Why", current.notes]] : []),
+        ...(current.status === "confirmed"
+          ? [["Method", readable(current.method)], ["Payment date", day(current.payment_date)], ["Reference", current.reference]]
+          : []),
       ]} />
-      <Account account={refund.account} />
-      {refund.status === "pending" && <RefundForm refund={refund} run={run} onDone={async () => { onClose(); await onChanged(); }} />}
+
+      {isWithdrawal && <Breakdown breakdown={current.breakdown} />}
+
+      <Account account={current.account}>
+        {current.status === "pending" && (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <button type="button" disabled={asking} onClick={ask} className={secondaryButton}>
+              {detailsMissing ? "Request Bank Details" : "Request Bank Details Correction"}
+            </button>
+            <button type="button" disabled={loadingFresh} onClick={reload} className={secondaryButton}>
+              <RefreshCw size={16} /> {loadingFresh ? "Refreshing..." : "Refresh bank details"}
+            </button>
+          </div>
+        )}
+      </Account>
+
+      {current.status === "pending" && (
+        <RefundForm refund={current} run={run} onDone={async () => { onClose(); await onChanged(); }} />
+      )}
     </Modal>
   );
 }
@@ -333,6 +501,7 @@ export default function Withdrawals() {
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 0 });
   const [counts, setCounts] = useState({ resolutions: 0, refunds: 0 });
+  const [outstanding, setOutstanding] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(null);
 
@@ -344,7 +513,9 @@ export default function Withdrawals() {
       if (tab === "resolutions") {
         setRows((await resolutionService.list(status)).data || []);
       } else if (tab === "refunds") {
-        setRows((await settlementService.listRefunds(status || "pending")).data?.refunds || (await settlementService.listRefunds(status || "pending")).data || []);
+        // One request, then read the list from the stored response.
+        const response = await settlementService.listRefunds(status || "pending");
+        setRows(refundList(response));
       } else {
         const params = { page, limit: LIMIT, ...(tab === "all" && status ? { status } : {}) };
         const response = tab === "overdue" ? await withdrawalService.getOverdue(params) : await withdrawalService.getAll(params);
@@ -365,9 +536,18 @@ export default function Withdrawals() {
         resolutionService.list("pending_admin_review"),
         settlementService.listRefunds("pending"),
       ]);
-      setCounts({ resolutions: resolutions.data.length, refunds: (refunds.data?.refunds || refunds.data).length });
+      setCounts({ resolutions: (resolutions.data || []).length, refunds: refundList(refunds).length });
     } catch {
       // The cards stay at their last value.
+    }
+  }, []);
+
+  const loadOutstanding = useCallback(async () => {
+    try {
+      const response = await settlementService.listOutstanding();
+      setOutstanding(response?.data?.balances || []);
+    } catch {
+      setOutstanding([]);
     }
   }, []);
 
@@ -377,9 +557,12 @@ export default function Withdrawals() {
   useEffect(() => {
     loadCounts();
   }, [loadCounts]);
+  useEffect(() => {
+    if (tab === "refunds") loadOutstanding();
+  }, [tab, loadOutstanding]);
 
   const changed = async () => {
-    await Promise.all([load(), loadCounts()]);
+    await Promise.all([load(), loadCounts(), tab === "refunds" ? loadOutstanding() : Promise.resolve()]);
   };
 
   // Every action in this page goes through here.
@@ -435,7 +618,7 @@ export default function Withdrawals() {
     { key: "member", label: "Member", render: (item) => <span className="font-bold">{item.groupMember?.full_name}</span> },
     { key: "group", label: "Group", render: (item) => item.groupMember?.group?.name },
     { key: "amount", label: "Amount", render: (item) => <span className="font-bold">{money(item.amount)}</span> },
-    { key: "reason", label: "Reason", render: (item) => <span className="capitalize">{item.withdrawal_request_id ? "withdrawal" : readable(item.reason)}</span> },
+    { key: "reason", label: "Type", render: (item) => <span className="capitalize">{KIND_LABELS[item.kind] || readable(item.reason)}</span> },
     { key: "status", label: "Status", render: (item) => <Badge status={item.status} /> },
   ];
 
@@ -478,6 +661,8 @@ export default function Withdrawals() {
             </button>
           ))}
         </div>
+
+        {tab === "refunds" && <OutstandingPanel items={outstanding} run={run} onChanged={changed} />}
 
         <div className={`grid gap-3 ${filters ? "md:grid-cols-[1fr_220px]" : ""}`}>
           <div className="relative">

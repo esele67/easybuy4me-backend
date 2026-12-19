@@ -31,6 +31,7 @@ export async function detail(id) {
     }),
   ]);
   const { records, ...money } = await finances(member, withdrawal);
+  const penaltyKept = withdrawal.penalty_waived ? new Decimal(0) : new Decimal(withdrawal.penalty_amount || 0);
 
   return {
     id: withdrawal.id,
@@ -38,6 +39,7 @@ export async function detail(id) {
     after_full_payment: withdrawal.after_full_payment,
     suggested_penalty: withdrawal.after_full_payment ? group.penalty_amount : "0.00",
     penalty: withdrawal.penalty_waived ? "0.00" : withdrawal.penalty_amount,
+    refund_amount: withdrawal.refund_amount,
     replacement_deadline: withdrawal.replacement_deadline,
     decision_note: withdrawal.decision_note,
     reason: withdrawal.reason,
@@ -48,7 +50,21 @@ export async function detail(id) {
       : null,
     money,
     refunds: refunds.map((r) => ({
-      id: r.id, amount: r.amount, status: r.status, method: r.method, reference: r.reference,
+      id: r.id,
+      amount: r.amount,
+      status: r.status,
+      method: r.method,
+      reference: r.reference,
+      payment_date: r.payment_date,
+      // Only refunds that belong to this withdrawal carry its penalty breakdown.
+      breakdown:
+        Number(r.withdrawal_request_id) === Number(withdrawal.id)
+          ? {
+              original_eligible: new Decimal(r.amount).plus(penaltyKept).toFixed(2),
+              penalty: penaltyKept.toFixed(2),
+              final_payable: new Decimal(r.amount).toFixed(2),
+            }
+          : null,
     })),
     history: records.map((r) => ({
       id: r.id, type: r.type, amount: r.amount, status: r.status, date: r.payment_date,
@@ -88,7 +104,13 @@ export async function approve(id, { penalty_amount, note }, admin) {
     }
     const refund = Decimal.max(net.minus(penalty), 0);
 
-    if (refund.gt(0)) {
+    // One refund per withdrawal: reuse any that is already linked.
+    const existingRefund = await Contribution.findOne({
+      where: { withdrawal_request_id: withdrawal.id, type: "refund" },
+      ...lock(transaction),
+    });
+
+    if (refund.gt(0) && !existingRefund) {
       await Contribution.create(
         {
           group_member_id: member.id,

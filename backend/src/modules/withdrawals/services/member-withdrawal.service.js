@@ -1,4 +1,3 @@
-import { Op } from "sequelize";
 import {
   sequelize,
   Contribution,
@@ -177,54 +176,16 @@ export async function getBank(userId) {
   return Object.fromEntries(BANK_FIELDS.map((key) => [key, user?.[key] || ""]));
 }
 
+// A member can add or correct their own details at any time, including while
+// a refund is pending. The pending refund stays linked to the member, so the
+// admin sees the latest details without anything being re-approved.
 export async function saveBank(userId, data) {
-  const [pendingRefunds, pendingWithdrawals] = await Promise.all([
-    Contribution.count({
-      where: {
-        type: "refund",
-        status: "pending",
-      },
-      include: [
-        {
-          model: GroupMember,
-          as: "groupMember",
-          attributes: [],
-          where: { user_id: userId },
-          required: true,
-        },
-      ],
-    }),
+  const user = await User.findByPk(userId);
+  if (!user) throw new ApiError(404, "User not found.");
 
-    WithdrawalRequest.count({
-      where: {
-        status: {
-          [Op.in]: OPEN_REQUESTS,
-        },
-      },
-      include: [
-        {
-          model: GroupMember,
-          as: "groupMember",
-          attributes: [],
-          where: { user_id: userId },
-          required: true,
-        },
-      ],
-    }),
-  ]);
-
-  if (pendingRefunds > 0 || pendingWithdrawals > 0) {
-    throw new ApiError(
-      409,
-      "You cannot change your bank details while a refund or withdrawal is being processed."
-    );
-  }
-
-  const [updated] = await User.update(data, {
-    where: { id: userId },
+  await user.update({
+    bank_name: data.bank_name,
+    account_name: data.account_name,
+    account_number: data.account_number,
   });
-
-  if (!updated) {
-    throw new ApiError(404, "User not found.");
-  }
 }

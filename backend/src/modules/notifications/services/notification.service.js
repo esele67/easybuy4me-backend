@@ -4,13 +4,17 @@ import { getNetPaid } from "../../group-members/services/payment-summary.js";
 import { lagosToday } from "../../contributions/services/refund.service.js";
 
 // Email can be added here later. dedupe_key stops repeats.
+// Returns how many notifications were newly created.
 export async function notify(userIds, { groupId, title, message, key }) {
+  let created = 0;
   for (const userId of new Set(userIds.filter(Boolean).map(Number))) {
-    await Notification.findOrCreate({
+    const [, isNew] = await Notification.findOrCreate({
       where: { user_id: userId, dedupe_key: key },
       defaults: { group_id: groupId, title, message },
     });
+    if (isNew) created += 1;
   }
+  return created;
 }
 
 export async function notifyAdmins(payload) {
