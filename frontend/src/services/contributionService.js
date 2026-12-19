@@ -1,8 +1,14 @@
+
 import api from "./api";
 
 const contributionService = {
   getPendingContributions: async (params = {}) => {
     const response = await api.get("/contributions/pending", { params });
+    return response.data;
+  },
+
+  getApprovedContributions: async (params = {}) => {
+    const response = await api.get("/contributions/approved", { params });
     return response.data;
   },
 

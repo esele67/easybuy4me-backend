@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 const priceSchema = z.union([
@@ -10,6 +9,9 @@ const dateSchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.")
   .optional()
   .nullable();
+
+const lagosToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
 
 export const createPurchasingGroupSchema = z.object({
   name: z.string().trim().min(2).max(190),
@@ -38,7 +40,9 @@ export const createPurchasingGroupSchema = z.object({
   ]).optional().nullable(),
 
   schedule_start_date: dateSchema,
-  payment_deadline: dateSchema,
+  payment_deadline: z.iso
+    .date("A payment deadline is required.")
+    .refine((value) => value >= lagosToday(), "The payment deadline cannot be in the past."),
   withdrawal_cutoff_date: dateSchema,
   expected_delivery_date: dateSchema,
 

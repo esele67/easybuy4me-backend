@@ -31,7 +31,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const original = error.config;
-    const isAuthAction = /(login|register|refresh|logout)/i.test(
+      const isAuthAction = /(login|register|refresh|logout|google)/i.test(
       original?.url || ""
     );
 

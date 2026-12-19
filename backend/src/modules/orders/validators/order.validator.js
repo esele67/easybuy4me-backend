@@ -1,65 +1,47 @@
-
 import { z } from "zod";
 
-const amountSchema = z.union([
-  z.number().positive(),
-  z.string()
-    .regex(/^\d{1,12}(\.\d{1,2})?$/)
-    .refine((value) => Number(value) > 0, "Amount must be greater than zero."),
-]);
+const STATUSES = ["placed", "processing", "shipped", "received", "completed", "cancelled"];
+const id = z.coerce.number().int().positive();
 
-const dateSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const [year, month, day] = value.split("-").map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
+export const placeOrderSchema = z
+  .object({
+    method: z.enum(["pickup", "delivery"]),
+    delivery_address: z.string().trim().max(400).optional().nullable(),
+    recipient_phone: z.string().trim().max(20).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.method !== "delivery") return;
+    if (!data.delivery_address || data.delivery_address.length < 5) {
+      ctx.addIssue({ code: "custom", message: "Enter your delivery address." });
+    }
+    if (!/^\+?[\d\s()-]{7,20}$/.test(data.recipient_phone || "")) {
+      ctx.addIssue({ code: "custom", message: "Enter a valid recipient phone number." });
+    }
+  });
 
-    return (
-      date.getUTCFullYear() === year &&
-      date.getUTCMonth() === month - 1 &&
-      date.getUTCDate() === day
-    );
-  }, "Enter a valid date.");
-
-export const createOrderSchema = z.object({
-  supplier_name: z.string().trim().min(2).max(190),
-  supplier_contact: z.string().trim().max(190).optional().nullable(),
-  actual_total_cost: amountSchema,
-  pickup_location: z.string().trim().min(3).max(300),
-  reference: z.string().trim().max(30).optional().nullable(),
-  expected_delivery_date: dateSchema.optional().nullable(),
-  choice_deadline: z.string().datetime().optional().nullable(),
-  notes: z.string().trim().max(500).optional().nullable(),
-});
-
-export const orderIdSchema = z.object({
-  id: z.coerce.number().int().positive(),
-});
-
-export const groupIdSchema = z.object({
-  groupId: z.coerce.number().int().positive(),
-});
+export const membershipIdSchema = z.object({ membershipId: id });
+export const orderIdSchema = z.object({ id });
 
 export const orderQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
-  status: z.enum([
-    "placed",
-    "processing",
-    "shipped",
-    "received",
-    "completed",
-    "cancelled",
-  ]).optional(),
+  status: z.enum(STATUSES).optional(),
 });
 
+// Cancelling has its own endpoint because it needs a type and a reason.
 export const updateOrderStatusSchema = z.object({
-  status: z.enum([
-    "processing",
-    "shipped",
-    "received",
-    "completed",
-    "cancelled",
-  ]),
+  status: z.enum(["processing", "shipped", "received", "completed"]),
+});
+
+export const cancelOrderSchema = z.object({
+  type: z.enum(["temporary", "permanent"]),
+  reason: z.string().trim().min(5, "Give a reason.").max(400),
+});
+
+export const rescheduleSchema = z.object({
+  expected_delivery_date: z.iso.date("Choose a valid date."),
+});
+
+export const feeRefundSchema = z.object({
+  reference: z.string().trim().max(80).optional().nullable(),
 });

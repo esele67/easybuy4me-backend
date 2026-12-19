@@ -12,6 +12,16 @@ const authService = {
     return response.data;
   },
 
+  googleAuth: async (credential) => {
+    const response = await api.post("/auth/google", { credential });
+    return response.data;
+  },
+
+  updateMyPhone: async (phone) => {
+    const response = await api.patch("/auth/me/phone", { phone });
+    return response.data;
+  },
+
   refreshToken: async (refreshToken) => {
     const response = await api.post("/auth/refresh", {
       refreshToken,

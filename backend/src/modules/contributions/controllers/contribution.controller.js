@@ -9,6 +9,7 @@ import {
 } from "../validators/contribution.validator.js";
 
 import * as contributionService from "../services/contribution.service.js";
+import { evaluateGroupForMembership } from "../../purchasing-groups/services/group-review.service.js";
 
 function validate(schema, data) {
   const result = schema.safeParse(data);
@@ -70,6 +71,18 @@ export const getPendingContributions = asyncHandler(async (req, res) => {
   });
 });
 
+export const getApprovedContributions = asyncHandler(async (req, res) => {
+  const query = validate(contributionQuerySchema, req.query);
+
+  const result = await contributionService.listApprovedContributions(query);
+
+  res.json({
+    success: true,
+    message: "Approved contributions retrieved successfully.",
+    data: result,
+  });
+});
+
 export const getGroupContributions = asyncHandler(async (req, res) => {
   const groupId = validate(contributionIdSchema, {
     id: req.params.groupId,
@@ -96,6 +109,14 @@ export const verifyContribution = asyncHandler(async (req, res) => {
     id,
     req.user
   );
+
+  // The payment is already saved, so a failed check must not report an error.
+  // Opening the group's details page runs the check again.
+  try {
+    await evaluateGroupForMembership(contribution.group_member_id);
+  } catch (error) {
+    console.error("Group eligibility check failed:", error);
+  }
 
   res.json({
     success: true,

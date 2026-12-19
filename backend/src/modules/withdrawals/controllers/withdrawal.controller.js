@@ -11,6 +11,7 @@ import {
 } from "../validators/withdrawal.validator.js";
 
 import * as withdrawalService from "../services/withdrawal.service.js";
+import { evaluateGroupForMembership } from "../../purchasing-groups/services/group-review.service.js";
 
 function validate(schema, data) {
   const result = schema.safeParse(data);
@@ -84,6 +85,15 @@ export const reviewWithdrawal = asyncHandler(async (req, res) => {
     decision_note,
     req.user
   );
+
+  // A rejected request can leave the group ready for review.
+  if (decision === "reject") {
+    try {
+      await evaluateGroupForMembership(withdrawal.group_member_id);
+    } catch (error) {
+      console.error("Group eligibility check failed:", error);
+    }
+  }
 
   res.json({
     success: true,

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const requestWithdrawalSchema = z.object({
   membership_id: z.coerce.number().int().positive(),
-  reason: z.string().trim().max(1000).optional().nullable(),
+  reason: z.string().trim().max(500).optional().nullable(),
 });
 
 export const withdrawalIdSchema = z.object({
@@ -24,7 +24,7 @@ export const withdrawalQuerySchema = z.object({
 });
 
 export const withdrawalDecisionSchema = z.object({
-  decision_note: z.string().trim().max(1000).optional().nullable(),
+  decision_note: z.string().trim().max(500).optional().nullable(),
 });
 
 export const replacementJoinSchema = z.object({
@@ -35,5 +35,5 @@ export const replacementJoinSchema = z.object({
 
 export const extendReplacementSchema = z.object({
   extension_days: z.coerce.number().int().min(1).max(30),
-  extension_note: z.string().trim().max(1000).optional().nullable(),
+  extension_note: z.string().trim().max(500).optional().nullable(),
 });

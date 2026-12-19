@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Plus,
   Search,
@@ -18,6 +19,7 @@ import {
 
 import purchasingGroupService from "../../services/purchasingGroupService";
 import productService from "../../services/productService";
+import reviewService from "../../services/reviewService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
 import Dropdown from "../../components/ui/Dropdown";
@@ -34,6 +36,7 @@ const emptyForm = {
   contribution_mode: "flexible",
   withdrawals_allowed: true,
   replacement_period_days: "7",
+  payment_deadline: "",
 };
 
 const statusTabs = [
@@ -42,6 +45,7 @@ const statusTabs = [
   { value: "ordered", label: "Ordered" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
+  { value: "attention", label: "Needs attention" },
 ];
 
 const statusStyles = {
@@ -199,6 +203,7 @@ export default function PurchasingGroups() {
   const { showToast } = useToast();
 
   const [groups, setGroups] = useState([]);
+  const [attention, setAttention] = useState(new Set());
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [productsLoading, setProductsLoading] = useState(false);
@@ -286,6 +291,18 @@ export default function PurchasingGroups() {
   useEffect(() => {
     loadGroups();
     loadProducts();
+
+    // Groups waiting for a review or an extension decision.
+    Promise.all([reviewService.getPendingReviews(), reviewService.getExtensions()])
+      .then(([reviews, extensions]) =>
+        setAttention(
+          new Set([
+            ...(reviews.data?.groups || []).map((group) => Number(group.id)),
+            ...(extensions.data?.requests || []).map((request) => Number(request.group_id)),
+          ])
+        )
+      )
+      .catch(() => {});
   }, [loadGroups, loadProducts]);
 
   const counts = useMemo(() => {
@@ -295,6 +312,7 @@ export default function PurchasingGroups() {
       ordered: 0,
       completed: 0,
       cancelled: 0,
+      attention: attention.size,
     };
 
     groups.forEach((group) => {
@@ -303,7 +321,7 @@ export default function PurchasingGroups() {
     });
 
     return result;
-  }, [groups]);
+  }, [groups, attention]);
 
   const filteredGroups = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -315,11 +333,14 @@ export default function PurchasingGroups() {
         getProductName(group).toLowerCase().includes(query);
 
       const matchesStatus =
-        statusFilter === "all" || getGroupStatus(group) === statusFilter;
+        statusFilter === "all" ||
+        (statusFilter === "attention"
+          ? attention.has(Number(getGroupId(group)))
+          : getGroupStatus(group) === statusFilter);
 
       return matchesSearch && matchesStatus;
     });
-  }, [groups, search, statusFilter]);
+  }, [groups, search, statusFilter, attention]);
 
   const totalPages = Math.max(1, Math.ceil(filteredGroups.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -402,6 +423,10 @@ export default function PurchasingGroups() {
       errors.replacement_period_days = "Enter a valid replacement period.";
     }
 
+    if (!form.payment_deadline) {
+      errors.payment_deadline = "Choose a payment deadline.";
+    }
+
     setFormErrors(errors);
 
     return Object.keys(errors).length === 0;
@@ -422,6 +447,7 @@ export default function PurchasingGroups() {
       contribution_mode: "flexible",
       withdrawals_allowed: form.withdrawals_allowed,
       replacement_period_days: Number(form.replacement_period_days),
+      payment_deadline: form.payment_deadline,
     };
 
     setSubmitting(true);
@@ -1126,6 +1152,24 @@ export default function PurchasingGroups() {
                   </div>
                 </div>
 
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-text">
+                    Payment Deadline *
+                  </label>
+                  <input
+                    type="date"
+                    name="payment_deadline"
+                    value={form.payment_deadline}
+                    onChange={updateForm}
+                    className={inputClass}
+                  />
+                  {formErrors.payment_deadline && (
+                    <p className="mt-1 text-xs font-semibold text-primary-dark">
+                      {formErrors.payment_deadline}
+                    </p>
+                  )}
+                </div>
+
                 <div className="rounded-xl border border-line bg-white p-4">
                   <label className="flex cursor-pointer items-start gap-3">
                     <input
@@ -1479,6 +1523,13 @@ export default function PurchasingGroups() {
                     >
                       Close
                     </button>
+
+                    <Link
+                      to={`/admin/groups/${getGroupId(group)}`}
+                      className="rounded-xl border border-primary-dark px-5 py-3 text-center text-sm font-semibold text-primary-dark"
+                    >
+                      Review and manage
+                    </Link>
 
                     {canCancel && (
                       <button

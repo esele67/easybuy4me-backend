@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Banknote,
+  
   ChevronRight,
   FileText,
   Package,
@@ -107,7 +107,7 @@ const CHART_COLORS = {
 
 const SERIES = [
   { key: "contributions", name: "Contributions", color: CHART_COLORS.contributions },
-  { key: "purchaseCosts", name: "Purchase costs", color: CHART_COLORS.purchaseCosts },
+  
   { key: "refunds", name: "Refunds", color: CHART_COLORS.refunds },
 ];
 
@@ -754,18 +754,12 @@ export default function AdminDashboard() {
     const contributions = Number(
       financialData?.totals?.confirmedContributions || 0
     );
-    const purchaseCosts = Number(
-      financialData?.totals?.actualPurchaseCosts || 0
-    );
+    
     const refunds = Number(financialData?.totals?.confirmedRefunds || 0);
-    const net = contributions - purchaseCosts - refunds;
+    const net = contributions - refunds;
 
     const breakdown = [
-      {
-        name: "Purchase costs",
-        value: purchaseCosts,
-        color: CHART_COLORS.purchaseCosts,
-      },
+      
       { name: "Refunds", value: refunds, color: CHART_COLORS.refunds },
       {
         name: "Remaining",
@@ -779,7 +773,7 @@ export default function AdminDashboard() {
       0
     );
 
-    return { contributions, purchaseCosts, refunds, net, breakdown, breakdownTotal };
+    return { contributions, refunds, net, breakdown, breakdownTotal };
   }, [financialData]);
 
   const donutData =
@@ -833,7 +827,7 @@ export default function AdminDashboard() {
                   </span>
                 </div>
                 <p className="text-sm text-text-muted">
-                  Confirmed member payments, refunds and actual purchase costs
+                  Confirmed member payments and refunds
                 </p>
               </div>
             </div>
@@ -873,24 +867,15 @@ export default function AdminDashboard() {
             <FinancialSkeleton />
           ) : (
             <div className="space-y-6">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <StatTile
                   index={0}
-                  icon={Banknote}
+                  icon={NairaIcon}
                   label="Confirmed contributions"
                   amount={financial.contributions}
                   note="Verified member payments"
                 />
-                <StatTile
-                  index={1}
-                  icon={NairaIcon}
-                  label="Actual purchase costs"
-                  amount={financial.purchaseCosts}
-                  note={`${percentOf(
-                    financial.purchaseCosts,
-                    financial.contributions
-                  )}% of contributions`}
-                />
+                
                 <StatTile
                   index={2}
                   icon={Undo2}
@@ -906,7 +891,7 @@ export default function AdminDashboard() {
                   icon={Scale}
                   label="Net position"
                   amount={financial.net}
-                  note="After costs and refunds"
+                  note="After refunds"
                 />
               </div>
 

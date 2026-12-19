@@ -6,6 +6,16 @@ const orderService = {
     return response.data;
   },
 
+  getMyOrders: async (params = {}) => {
+    const response = await api.get("/orders/me", { params });
+    return response.data;
+  },
+
+  placeOrder: async (membershipId, data) => {
+    const response = await api.post(`/orders/memberships/${membershipId}`, data);
+    return response.data;
+  },
+
   getOrder: async (orderId) => {
     const response = await api.get(`/orders/${orderId}`);
     return response.data;

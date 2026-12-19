@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useCallback,
@@ -37,6 +38,30 @@ export function AuthProvider({ children }) {
     return response.data.user;
   };
 
+  // beforeSession runs after the server replies but before the session is
+  // saved, so the caller can mark a new signup before any redirect happens.
+  const loginWithGoogle = async (
+    credential,
+    { remember = true, beforeSession } = {}
+  ) => {
+    const response = await authService.googleAuth(credential);
+    beforeSession?.(response.data);
+    saveSession(response.data, remember);
+    return response.data;
+  };
+
+  // Update the authenticated user's phone number.
+  const updateMyPhone = async (phone) => {
+    const response = await authService.updateMyPhone(phone);
+    const updatedUser = response.data.user;
+
+    if (updatedUser) {
+      setUser(updatedUser);
+    }
+
+    return updatedUser;
+  };
+
   const logout = async () => {
     try {
       if (tokenStorage.get("accessToken")) {
@@ -62,7 +87,7 @@ export function AuthProvider({ children }) {
       saveSession(response.data);
       return true;
     } catch (error) {
-      // Keep the session if the failure is only a network or server problem
+      // Keep the session if the failure is only a network or server problem.
       if ([400, 401, 403].includes(error.response?.status)) {
         clearSession();
       }
@@ -108,6 +133,8 @@ export function AuthProvider({ children }) {
         isAuthenticated: Boolean(user),
         login,
         register,
+        loginWithGoogle,
+        updateMyPhone,
         logout,
       }}
     >

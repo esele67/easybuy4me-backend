@@ -118,11 +118,28 @@ export async function listGroupMembers(groupId, currentUser) {
 
   const group = await PurchasingGroup.findOne({
     where: { id: groupId, visibility: "everyone" },
-    attributes: ["id", "name", "target_quantity", "status"],
+    attributes: ["id", "name", "target_quantity", "status", "leader_id"],
   });
 
   if (!group) {
     throw new ApiError(404, "Purchasing group not found.");
+  }
+
+  const isLeader = Number(group.leader_id) === Number(currentUser.id);
+
+  if (!isAdmin && !isLeader) {
+    const ownMembership = await GroupMember.findOne({
+      where: {
+        group_id: groupId,
+        user_id: currentUser.id,
+        status: { [Op.in]: ["active", "withdrawing"] },
+      },
+      attributes: ["id"],
+    });
+
+    if (!ownMembership) {
+      throw new ApiError(403, "You are not permitted to view these members.");
+    }
   }
 
   const memberWhere = {
@@ -140,12 +157,15 @@ export async function listGroupMembers(groupId, currentUser) {
     "id",
     "full_name",
     "quantity",
-    "amount_due",
     "status",
     "joined_at",
   ];
 
-  // Sensitive fields are only exposed to admins.
+  // Amounts are private to this group's leader and admins.
+  if (isAdmin || isLeader) {
+    memberAttributes.push("amount_due");
+  }
+
   if (isAdmin) {
     memberAttributes.push("user_id", "phone", "left_at");
   }

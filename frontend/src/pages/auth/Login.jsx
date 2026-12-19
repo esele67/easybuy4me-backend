@@ -9,6 +9,10 @@ import {
   AuthField,
   SubmitButton,
 } from "../../components/auth/AuthControls";
+import {
+  clearNewSignup,
+  getLandingPath,
+} from "../../utils/onboarding";
 
 const REMEMBER_KEY = "easybuy4me_remembered_email";
 
@@ -21,9 +25,11 @@ export default function Login() {
     email: localStorage.getItem(REMEMBER_KEY) || "",
     password: "",
   }));
+
   const [remember, setRemember] = useState(() =>
     Boolean(localStorage.getItem(REMEMBER_KEY))
   );
+
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,12 +43,28 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      await login(form, remember);
+      clearNewSignup();
 
-      if (remember) localStorage.setItem(REMEMBER_KEY, form.email);
-      else localStorage.removeItem(REMEMBER_KEY);
+      const loggedInUser = await login(form, remember);
 
-      navigate(location.state?.from || "/dashboard", { replace: true });
+      if (remember) {
+        localStorage.setItem(REMEMBER_KEY, form.email);
+      } else {
+        localStorage.removeItem(REMEMBER_KEY);
+      }
+
+      const hasPhone = Boolean(
+        String(loggedInUser?.phone || "").trim()
+      );
+
+      if (!hasPhone) {
+        navigate("/onboarding", { replace: true });
+      } else {
+        navigate(
+          location.state?.from || getLandingPath(loggedInUser),
+          { replace: true }
+        );
+      }
     } catch (err) {
       setError(
         err.response?.data?.message || "Login failed. Please try again."
@@ -59,7 +81,10 @@ export default function Login() {
     >
       <AuthError message={error} />
 
-      <form onSubmit={handleSubmit} className="space-y-3.5 [@media(max-height:760px)]:space-y-3">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-3.5 lg:[@media(max-height:760px)]:space-y-3"
+      >
         <AuthField
           label="Email Address"
           name="email"
@@ -106,9 +131,9 @@ export default function Login() {
         </SubmitButton>
       </form>
 
-      <SocialButtons onUnavailable={setError} />
+      <SocialButtons onError={setError} remember={remember} />
 
-      <p className="mt-4 text-center text-sm text-text-muted [@media(max-height:760px)]:mt-3">
+      <p className="mt-4 text-center text-sm text-text-muted lg:[@media(max-height:760px)]:mt-3">
         Don't have an account?{" "}
         <Link
           to="/register"

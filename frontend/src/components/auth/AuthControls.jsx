@@ -13,15 +13,16 @@ export function AuthField({ label, name, type = "text", icon: Icon, ...props }) 
 
       <Icon
         size={20}
-        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2"
+        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-stone-500"
       />
 
+      {/* h-12 = 48px touch target, text-base = 16px so iOS never zooms in */}
       <input
         id={name}
         name={name}
         type={isPassword && visible ? "text" : type}
         placeholder={label}
-        className={`h-13 w-full rounded-xl border border-line bg-transparent pl-12 text-base outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:ring-4 focus:ring-primary/10 sm:text-sm [@media(max-height:760px)]:h-11 ${
+        className={`h-12 w-full rounded-xl border border-line bg-white/60 pl-12 text-base outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:ring-4 focus:ring-primary/10 lg:[@media(max-height:760px)]:h-11 ${
           isPassword ? "pr-12" : "pr-3"
         }`}
         {...props}
@@ -32,7 +33,7 @@ export function AuthField({ label, name, type = "text", icon: Icon, ...props }) 
           type="button"
           onClick={() => setVisible((value) => !value)}
           aria-label={visible ? "Hide password" : "Show password"}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-stone-500 hover:bg-stone-100"
+          className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100"
         >
           {visible ? <Eye size={19} /> : <EyeOff size={19} />}
         </button>
@@ -46,7 +47,7 @@ export function SubmitButton({ loading, loadingText, children }) {
     <button
       type="submit"
       disabled={loading}
-      className="flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-primary-dark text-base font-bold text-white shadow-md transition hover:bg-sidebar active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 [@media(max-height:760px)]:h-11"
+      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary-dark text-base font-bold text-white shadow-md transition hover:bg-sidebar active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 lg:[@media(max-height:760px)]:h-11"
     >
       {loading && (
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />

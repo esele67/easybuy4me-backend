@@ -1,17 +1,15 @@
-
-import DashboardOverview from "../../components/common/DashboardOverview";
+import LedGroups from "../../components/groups/LedGroups";
 
 export default function GroupLeaderDashboard() {
   return (
-    <DashboardOverview
-      title="Group Leader Dashboard"
-      description="Manage your purchasing groups and monitor member contributions."
-      stats={[
-        { label: "My Groups", value: "—", description: "Groups you manage" },
-        { label: "Total Members", value: "—", description: "Across your groups" },
-        { label: "Contributions", value: "—", description: "Member contributions" },
-        { label: "Pending Orders", value: "—", description: "Orders awaiting action" },
-      ]}
-    />
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-extrabold text-text sm:text-3xl">Dashboard</h1>
+        <p className="mt-1 text-sm text-text-muted">
+          Open a group to check its members and payments.
+        </p>
+      </div>
+      <LedGroups basePath="/group-leader/groups" />
+    </div>
   );
 }

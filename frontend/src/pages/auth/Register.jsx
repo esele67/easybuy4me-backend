@@ -9,6 +9,7 @@ import {
   AuthField,
   SubmitButton,
 } from "../../components/auth/AuthControls";
+import { clearNewSignup, markNewSignup } from "../../utils/onboarding";
 
 export default function Register() {
   const { register } = useAuth();
@@ -34,9 +35,14 @@ export default function Register() {
     setSubmitting(true);
 
     try {
-      await register(form);
-      navigate("/dashboard", { replace: true });
+      // Set before register so the redirect already knows this is a new signup.
+      markNewSignup(); // pending: we don't know the new user's id yet
+      const newUser = await register(form);
+      markNewSignup(newUser); // now tied to this exact account
+      // New signups always start with the onboarding screens.
+      navigate("/onboarding", { replace: true });
     } catch (err) {
+      clearNewSignup();
       setError(
         err.response?.data?.message || "Registration failed. Please try again."
       );
@@ -52,7 +58,7 @@ export default function Register() {
     >
       <AuthError message={error} />
 
-      <form onSubmit={handleSubmit} className="space-y-3.5 [@media(max-height:760px)]:space-y-2.5">
+      <form onSubmit={handleSubmit} className="space-y-3.5 lg:[@media(max-height:760px)]:space-y-2.5">
         <AuthField
           label="Full Name"
           name="full_name"
@@ -101,9 +107,9 @@ export default function Register() {
         </SubmitButton>
       </form>
 
-      <SocialButtons onUnavailable={setError} />
+          <SocialButtons onError={setError} />
 
-      <p className="mt-4 text-center text-sm text-text-muted [@media(max-height:760px)]:mt-3">
+      <p className="mt-4 text-center text-sm text-text-muted lg:[@media(max-height:760px)]:mt-3">
         Already have an account?{" "}
         <Link
           to="/login"

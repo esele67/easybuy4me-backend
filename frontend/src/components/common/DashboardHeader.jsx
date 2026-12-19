@@ -1,6 +1,7 @@
-import { Bell, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import LogoutButton from "./LogoutButton";
+import NotificationBell from "./NotificationBell";
 
 const getGreeting = () => {
   const hour = new Date().getHours();
@@ -45,14 +46,7 @@ export default function DashboardHeader({ onMenuClick }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
-        <button
-          type="button"
-          className={iconButton}
-          aria-label="Notifications"
-          title="Notifications"
-        >
-          <Bell size={19} />
-        </button>
+        <NotificationBell className={iconButton} />
 
         <span className="hidden h-9 w-px bg-black/10 sm:block" />
 

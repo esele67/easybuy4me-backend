@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   FileText,
   Handshake,
@@ -16,7 +16,7 @@ import LogoutButton from "./LogoutButton";
 
 const sharedMenu = (base) => [
   { label: "Dashboard", path: `${base}/dashboard`, icon: LayoutGrid },
-  { label: "Browse Products", path: `${base}/products`, icon: Package },
+  { label: "Browse Products", path: `${base}/browse`, icon: Package },
   { label: "My Groups", path: `${base}/groups`, icon: Users },
   { label: "Contributions", path: `${base}/contributions`, icon: WalletCards },
   { label: "Orders", path: `${base}/orders`, icon: FileText },
@@ -40,12 +40,21 @@ const menus = {
   member: sharedMenu("/member"),
 };
 
-// Inverted curves above and below the active tab
+// Pages that should keep their parent menu item highlighted.
+// Product pages live under /products/:id, group pages under /groups/:id,
+// and the admin review pages belong to Purchasing Groups.
+const childRoutePrefixes = {
+  "Browse Products": (path) => [`${path.replace(/\/browse$/, "")}/products/`],
+  "My Groups": (path) => [`${path}/`],
+  "Purchasing Groups": (path) => [`${path}/`, "/admin/reviews"],
+};
+
 const curve = (corner) => ({
   background: `radial-gradient(circle at ${corner}, transparent 19.5px, var(--color-page) 20px)`,
 });
 
 function SidebarContent({ user, displayRole, navigation, onClose, mobile }) {
+  const location = useLocation();
   const initial = user?.full_name?.trim()?.charAt(0)?.toUpperCase() || "U";
 
   return (
@@ -70,6 +79,7 @@ function SidebarContent({ user, displayRole, navigation, onClose, mobile }) {
             className="w-3/4 object-contain mix-blend-multiply"
           />
         </div>
+
         <p className="mt-3 text-2xl font-extrabold tracking-tight [@media(max-height:800px)]:mt-2 [@media(max-height:800px)]:text-xl">
           EasyBuy4Me
         </p>
@@ -77,48 +87,65 @@ function SidebarContent({ user, displayRole, navigation, onClose, mobile }) {
 
       {/* Navigation */}
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden py-5 pl-3 [scrollbar-width:none]">
-        {navigation.map(({ label, path, icon: Icon }) => (
-          <NavLink
-            key={path}
-            to={path}
-            end
-            onClick={onClose}
-            className={({ isActive }) =>
-              `relative flex h-12 items-center gap-4 px-4 text-sm transition-colors [@media(max-height:800px)]:h-10 ${
-                mobile ? "mr-3 rounded-xl" : "rounded-l-2xl"
-              } ${
-                isActive
-                  ? `font-bold text-primary ${
-                      mobile
-                        ? "bg-cream"
-                        : "bg-gradient-to-r from-cream from-75% to-page"
-                    }`
-                  : "font-medium text-white/75 hover:bg-white/10 hover:text-white"
-              }`
-            }
-          >
-            {({ isActive }) => (
-              <>
-                {isActive && !mobile && (
+        {navigation.map(({ label, path, icon: Icon }) => {
+          const getPrefixes = childRoutePrefixes[label];
+          const isChildRoute = Boolean(
+            getPrefixes &&
+              getPrefixes(path).some((prefix) =>
+                location.pathname.startsWith(prefix)
+              )
+          );
+
+          return (
+            <NavLink
+              key={path}
+              to={path}
+              end
+              onClick={mobile ? onClose : undefined}
+              className={({ isActive }) => {
+                const active = isActive || isChildRoute;
+
+                return `relative flex h-12 items-center gap-4 px-4 text-sm transition-colors [@media(max-height:800px)]:h-10 ${
+                  mobile ? "mr-3 rounded-xl" : "rounded-l-2xl"
+                } ${
+                  active
+                    ? `font-bold text-primary ${
+                        mobile
+                          ? "bg-cream"
+                          : "bg-gradient-to-r from-cream from-75% to-page"
+                      }`
+                    : "font-medium text-white/75 hover:bg-white/10 hover:text-white"
+                }`;
+              }}
+            >
+              {({ isActive }) => {
+                const active = isActive || isChildRoute;
+
+                return (
                   <>
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -top-5 right-0 h-5 w-5"
-                      style={curve("0 0")}
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-5 right-0 h-5 w-5"
-                      style={curve("0 100%")}
-                    />
+                    {active && !mobile && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-5 right-0 h-5 w-5"
+                          style={curve("0 0")}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -bottom-5 right-0 h-5 w-5"
+                          style={curve("0 100%")}
+                        />
+                      </>
+                    )}
+
+                    <Icon size={21} className="shrink-0" />
+                    <span className="truncate">{label}</span>
                   </>
-                )}
-                <Icon size={21} className="shrink-0" />
-                <span className="truncate">{label}</span>
-              </>
-            )}
-          </NavLink>
-        ))}
+                );
+              }}
+            </NavLink>
+          );
+        })}
       </nav>
 
       {/* User and logout */}
@@ -126,14 +153,17 @@ function SidebarContent({ user, displayRole, navigation, onClose, mobile }) {
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#a30608] font-bold">
           {initial}
         </span>
+
         <div className="min-w-0 flex-1" title={user?.email}>
           <p className="truncate text-sm font-bold">
             {user?.full_name || "User"}
           </p>
+
           <p className="truncate text-xs capitalize text-white/60">
             {displayRole}
           </p>
         </div>
+
         <LogoutButton
           onOpen={onClose}
           labelClassName="sr-only"
@@ -174,10 +204,12 @@ export default function Sidebar({ user, open, onClose }) {
 
   return (
     <>
+      {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">
         <SidebarContent {...contentProps} />
       </aside>
 
+      {/* Mobile Sidebar */}
       <div
         className={`fixed inset-0 z-50 transition-[visibility] duration-300 lg:hidden ${
           open ? "visible" : "invisible"
@@ -191,6 +223,7 @@ export default function Sidebar({ user, open, onClose }) {
             open ? "opacity-100" : "opacity-0"
           }`}
         />
+
         <aside
           className={`absolute inset-y-0 left-0 w-[min(280px,85vw)] shadow-xl transition-transform duration-300 ${
             open ? "translate-x-0" : "-translate-x-full"

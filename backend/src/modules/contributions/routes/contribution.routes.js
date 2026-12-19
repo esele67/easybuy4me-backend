@@ -3,10 +3,15 @@ import {
   submitContribution,
   getMyContributions,
   getPendingContributions,
+  getApprovedContributions,
   getGroupContributions,
   verifyContribution,
   rejectContribution,
 } from "../controllers/contribution.controller.js";
+import {
+  getPendingRefunds,
+  confirmRefund,
+} from "../controllers/refund.controller.js";
 
 import authenticate from "../../../middlewares/authenticate.js";
 import authorize from "../../../middlewares/authorize.js";
@@ -23,6 +28,16 @@ router.get(
   "/pending",
   authorize("admin", "super_admin"),
   getPendingContributions
+);
+
+router.get("/refunds", authorize("admin", "super_admin"), getPendingRefunds);
+
+router.patch("/refunds/:id/confirm", authorize("admin", "super_admin"), confirmRefund);
+
+router.get(
+  "/approved",
+  authorize("admin", "super_admin"),
+  getApprovedContributions
 );
 
 router.get(

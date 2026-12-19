@@ -1,11 +1,10 @@
-
 import asyncHandler from "../../../utils/asyncHandler.js";
 import ApiError from "../../../utils/ApiError.js";
 
 import {
-  createOrderSchema,
+  placeOrderSchema,
+  membershipIdSchema,
   orderIdSchema,
-  groupIdSchema,
   orderQuerySchema,
   updateOrderStatusSchema,
 } from "../validators/order.validator.js";
@@ -22,19 +21,15 @@ function validate(schema, data) {
   return result.data;
 }
 
-export const createOrder = asyncHandler(async (req, res) => {
-  const { groupId } = validate(groupIdSchema, req.params);
-  const data = validate(createOrderSchema, req.body);
+export const placeOrder = asyncHandler(async (req, res) => {
+  const { membershipId } = validate(membershipIdSchema, req.params);
+  const data = validate(placeOrderSchema, req.body);
 
-  const order = await orderService.createOrder(
-    groupId,
-    data,
-    req.user
-  );
+  const order = await orderService.placeOrder(membershipId, data, req.user);
 
   res.status(201).json({
     success: true,
-    message: "Supplier order created successfully.",
+    message: "Your order has been placed.",
     data: { order },
   });
 });
@@ -47,6 +42,21 @@ export const getOrders = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: "Orders retrieved successfully.",
+    data: result,
+  });
+});
+
+export const getMyOrders = asyncHandler(async (req, res) => {
+  const query = validate(orderQuerySchema, req.query);
+
+  const result = await orderService.getMyOrders(
+    req.user.id,
+    query
+  );
+
+  res.json({
+    success: true,
+    message: "Your orders retrieved successfully.",
     data: result,
   });
 });

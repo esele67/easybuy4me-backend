@@ -1,6 +1,13 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Outlet,
+} from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
+import { CelebrationProvider } from "./context/CelebrationContext";
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 import PublicRoute from "./routes/PublicRoute";
@@ -10,6 +17,8 @@ import { LoadingSpinner } from "./components/common";
 
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
+import Onboarding from "./pages/onboarding/Onboarding";
+import { isNewSignup } from "./utils/onboarding";
 
 import AdminDashboard from "./pages/admin/Dashboard";
 import Users from "./pages/admin/Users";
@@ -22,7 +31,16 @@ import Withdrawals from "./pages/admin/Withdrawals";
 import Reconciliation from "./pages/admin/Reconciliation";
 
 import GroupLeaderDashboard from "./pages/group-leader/Dashboard";
+
 import MemberDashboard from "./pages/member/Dashboard";
+import BrowseProducts from "./pages/member/BrowseProducts";
+import ProductDetails from "./pages/member/ProductDetails";
+import MyGroups from "./pages/member/MyGroups";
+import MemberContributions from "./pages/member/Contributions";
+import MemberOrders from "./pages/member/Orders";
+import MemberDeliveries from "./pages/member/Deliveries";
+import MemberWithdrawals from "./pages/member/Withdrawals";
+import GroupDetails from "./pages/shared/GroupDetails";
 
 const ROLE_HOME = {
   admin: "/admin/dashboard",
@@ -31,6 +49,21 @@ const ROLE_HOME = {
   group_leader: "/group-leader/dashboard",
   member: "/member/dashboard",
 };
+
+// Wraps every logged-in page. Whichever page a brand-new signup lands on,
+// they are sent to the onboarding screens first. Once onboarding is finished
+// or skipped the marker is cleared and this lets everything through.
+function OnboardingGate() {
+  const { user, loading, isAuthenticated } = useAuth();
+
+  if (loading) return <LoadingSpinner fullScreen />;
+
+  if (isAuthenticated && isNewSignup(user)) {
+    return <Navigate to="/onboarding" replace />;
+  }
+
+  return <Outlet />;
+}
 
 function DashboardRedirect() {
   const { user, loading, isAuthenticated, logout } = useAuth();
@@ -75,41 +108,74 @@ function AppRoutes() {
         <Route path="/register" element={<Register />} />
       </Route>
 
-      {/* Redirect users to their respective dashboards */}
-      <Route path="/dashboard" element={<DashboardRedirect />} />
-
-      {/* Admin routes */}
+      {/* Onboarding (shown once after signup, outside the gate) */}
       <Route
         element={
           <ProtectedRoute
-            allowedRoles={["admin", "administrator", "super_admin"]}
+            allowedRoles={[
+              "member",
+              "group_leader",
+              "admin",
+              "administrator",
+              "super_admin",
+            ]}
           />
         }
       >
-        <Route path="/admin" element={<DashboardLayout />}>
-          <Route path="dashboard" element={<AdminDashboard />} />
-          <Route path="users" element={<Users />} />
-          <Route path="products" element={<Products />} />
-          <Route path="groups" element={<PurchasingGroups />} />
-          <Route path="contributions" element={<Contributions />} />
-          <Route path="orders" element={<Orders />} />
-          <Route path="deliveries" element={<Deliveries />} />
-          <Route path="withdrawals" element={<Withdrawals />} />
-          <Route path="reconciliation" element={<Reconciliation />} />
-        </Route>
+        <Route path="/onboarding" element={<Onboarding />} />
       </Route>
 
-      {/* Group Leader routes */}
-      <Route element={<ProtectedRoute allowedRoles={["group_leader"]} />}>
-        <Route path="/group-leader" element={<DashboardLayout />}>
-          <Route path="dashboard" element={<GroupLeaderDashboard />} />
-        </Route>
-      </Route>
+      {/* Everything below first checks whether onboarding must be shown */}
+      <Route element={<OnboardingGate />}>
+        {/* Redirect users to their respective dashboards */}
+        <Route path="/dashboard" element={<DashboardRedirect />} />
 
-      {/* Member routes */}
-      <Route element={<ProtectedRoute allowedRoles={["member"]} />}>
-        <Route path="/member" element={<DashboardLayout />}>
-          <Route path="dashboard" element={<MemberDashboard />} />
+        {/* Admin routes */}
+        <Route
+          element={
+            <ProtectedRoute
+              allowedRoles={["admin", "administrator", "super_admin"]}
+            />
+          }
+        >
+          <Route path="/admin" element={<DashboardLayout />}>
+            <Route path="dashboard" element={<AdminDashboard />} />
+            <Route path="users" element={<Users />} />
+            <Route path="products" element={<Products />} />
+            <Route path="groups" element={<PurchasingGroups />} />
+            <Route path="groups/:id" element={<GroupDetails />} />
+            <Route path="contributions" element={<Contributions />} />
+            <Route path="orders" element={<Orders />} />
+            <Route path="deliveries" element={<Deliveries />} />
+            <Route path="withdrawals" element={<Withdrawals />} />
+            <Route path="reconciliation" element={<Reconciliation />} />
+          </Route>
+        </Route>
+
+        {/* Group Leader routes */}
+        <Route element={<ProtectedRoute allowedRoles={["group_leader"]} />}>
+          <Route path="/group-leader" element={<DashboardLayout />}>
+            <Route path="dashboard" element={<GroupLeaderDashboard />} />
+            <Route path="groups/:id" element={<GroupDetails />} />
+            <Route path="orders" element={<MemberOrders />} />
+            <Route path="deliveries" element={<MemberDeliveries />} />
+            <Route path="withdrawals" element={<MemberWithdrawals />} />
+          </Route>
+        </Route>
+
+        {/* Member routes */}
+        <Route element={<ProtectedRoute allowedRoles={["member"]} />}>
+          <Route path="/member" element={<DashboardLayout />}>
+            <Route path="dashboard" element={<MemberDashboard />} />
+            <Route path="browse" element={<BrowseProducts />} />
+            <Route path="products/:id" element={<ProductDetails />} />
+            <Route path="groups" element={<MyGroups />} />
+            <Route path="groups/:id" element={<GroupDetails />} />
+            <Route path="contributions" element={<MemberContributions />} />
+            <Route path="orders" element={<MemberOrders />} />
+            <Route path="deliveries" element={<MemberDeliveries />} />
+            <Route path="withdrawals" element={<MemberWithdrawals />} />
+          </Route>
         </Route>
       </Route>
 
@@ -125,7 +191,9 @@ export default function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
-          <AppRoutes />
+          <CelebrationProvider>
+            <AppRoutes />
+          </CelebrationProvider>
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

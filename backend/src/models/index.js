@@ -37,9 +37,18 @@ export const User = sequelize.define("User", {
     allowNull: true,
     unique: true
   },
+  // Nullable: Google-only accounts have no password.
   password_hash: {
     type: DataTypes.STRING(255),
-    allowNull: false
+    allowNull: true
+  },
+  google_id: {
+    type: DataTypes.STRING(64),
+    allowNull: true
+  },
+  google_linked_at: {
+    type: DataTypes.DATE,
+    allowNull: true
   },
   role: {
     type: DataTypes.ENUM(
@@ -57,11 +66,26 @@ export const User = sequelize.define("User", {
     type: DataTypes.ENUM("active", "suspended"),
     allowNull: false,
     defaultValue: "active"
+  },
+  bank_name: {
+    type: DataTypes.STRING(100),
+    allowNull: true
+  },
+  account_name: {
+    type: DataTypes.STRING(150),
+    allowNull: true
+  },
+  account_number: {
+    type: DataTypes.STRING(20),
+    allowNull: true
   }
 }, {
   ...defineOptions("users"),
+  indexes: [
+    { unique: true, name: "users_google_id_unique", fields: ["google_id"] }
+  ],
   defaultScope: {
-    attributes: { exclude: ["password_hash"] }
+    attributes: { exclude: ["password_hash", "google_id"] }
   }
 });
 
@@ -346,7 +370,7 @@ export const GroupMember = sequelize.define("GroupMember", {
     allowNull: false
   },
   status: {
-    type: DataTypes.ENUM("active", "withdrawing", "withdrawn"),
+    type: DataTypes.ENUM("active", "withdrawing", "withdrawn", "removed"),
     allowNull: false,
     defaultValue: "active"
   },
@@ -465,8 +489,41 @@ export const Order = sequelize.define("Order", {
   id,
   group_id: {
     type: DataTypes.BIGINT.UNSIGNED,
-    allowNull: false,
+    allowNull: false
+  },
+  group_member_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  active_membership_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true,
     unique: true
+  },
+  cancellation_type: {
+    type: DataTypes.STRING(20),
+    allowNull: true
+  },
+  cancel_reason: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  fee_refund_amount: {
+    ...money,
+    allowNull: false,
+    defaultValue: 0
+  },
+  fee_refund_reference: {
+    type: DataTypes.STRING(80),
+    allowNull: true
+  },
+  fee_refunded_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  product_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
   },
   reference: {
     type: DataTypes.STRING(30),
@@ -475,7 +532,7 @@ export const Order = sequelize.define("Order", {
   },
   supplier_name: {
     type: DataTypes.STRING(190),
-    allowNull: false
+    allowNull: true
   },
   supplier_contact: {
     type: DataTypes.STRING(190),
@@ -491,7 +548,7 @@ export const Order = sequelize.define("Order", {
   },
   actual_total_cost: {
     ...money,
-    allowNull: false
+    allowNull: true
   },
   status: {
     type: DataTypes.ENUM(
@@ -573,7 +630,7 @@ export const Delivery = sequelize.define("Delivery", {
     defaultValue: 0
   },
   shortfall_resolution: {
-    type: DataTypes.ENUM("none", "awaiting_resolution", "resolved"),
+    type: DataTypes.ENUM("none", "awaiting_supplier", "refunded"),
     allowNull: false,
     defaultValue: "none"
   },
@@ -780,6 +837,11 @@ export const WithdrawalRequest = sequelize.define("WithdrawalRequest", {
     allowNull: true
   },
   after_cutoff: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  after_full_payment: {
     type: DataTypes.BOOLEAN,
     allowNull: false,
     defaultValue: false

@@ -14,7 +14,7 @@ function AuthBackground() {
       viewBox="0 0 1672 941"
       preserveAspectRatio="xMidYMax slice"
       aria-hidden="true"
-      className="absolute bottom-0 left-0 h-auto w-[185%] lg:inset-0 lg:h-full lg:w-full"
+      className="absolute inset-0 h-full w-full"
     >
       <defs>
         <clipPath id="auth-photo">
@@ -67,34 +67,59 @@ export default function AuthLayout({
 
   return (
     <div className="relative min-h-dvh bg-[#faefe6]">
-      {/* Background and headline */}
-      <section className="relative h-80 overflow-hidden bg-sidebar sm:h-[26rem] lg:fixed lg:inset-0 lg:h-auto lg:bg-[#faefe6]">
-        <AuthBackground />
-
-        {/* Extra contrast behind the headline on small screens */}
+      {/* ---------- Mobile / tablet: slim brand header, no photo ---------- */}
+      <header className="relative overflow-hidden bg-sidebar px-6 pb-14 pt-[max(env(safe-area-inset-top),1.75rem)] text-center text-white lg:hidden">
+        {/* soft decorative glows instead of a photo */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-transparent lg:hidden"
+          className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/[0.06]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-black/10"
         />
 
-        <div className="absolute left-5 right-5 top-7 text-white lg:left-[6.5vw] lg:right-auto lg:top-[15vh] lg:max-w-[40vw]">
-          <h2 className="text-3xl font-extrabold leading-tight tracking-tight drop-shadow-lg sm:text-4xl lg:text-[clamp(2.25rem,min(4vw,7.5vh),4.25rem)]">
+        <div className="relative flex flex-col items-center">
+          <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#fcf8f4] shadow-lg">
+            <img
+              src="/logo.png"
+              alt=""
+              className="h-11 w-auto object-contain mix-blend-multiply"
+            />
+          </span>
+
+          <p className="mt-3 text-xl font-extrabold tracking-tight">
+            EasyBuy4Me
+          </p>
+          <p className="mt-1 text-sm font-medium text-white/80">
+            Buy Together. Save More.
+          </p>
+        </div>
+      </header>
+
+      {/* ---------- Desktop: photo background and headline ---------- */}
+      <section className="fixed inset-0 hidden overflow-hidden bg-[#faefe6] lg:block">
+        <AuthBackground />
+
+        <div className="absolute left-[6.5vw] top-[15vh] max-w-[40vw] text-white">
+          <h2 className="text-[clamp(2.25rem,min(4vw,7.5vh),4.25rem)] font-extrabold leading-tight tracking-tight drop-shadow-lg">
             Buy Together.
             <br />
             Save More.
           </h2>
 
-          <p className="mt-3 max-w-xs text-sm text-white/90 drop-shadow-md sm:max-w-md sm:text-base lg:mt-[2.5vh] lg:max-w-lg lg:text-[clamp(0.95rem,1.4vw,1.35rem)]">
+          <p className="mt-[2.5vh] max-w-lg text-[clamp(0.95rem,1.4vw,1.35rem)] text-white/90 drop-shadow-md">
             Great products, better prices. Join a buying group, shop with
             others and enjoy savings on the things you love.
           </p>
         </div>
       </section>
 
-      {/* Form panel */}
-      <main className="relative z-10 -mt-6 px-4 pb-8 lg:ml-auto lg:mt-0 lg:flex lg:min-h-dvh lg:w-[45%] lg:items-center lg:justify-center lg:px-6 lg:py-5">
-        <div className="mx-auto w-full max-w-[460px] animate-fade-up rounded-3xl border border-white/70 bg-[#fcf8f4] p-5 shadow-xl sm:p-8 lg:[@media(max-height:760px)]:py-5">
-          <div className="flex items-center justify-center gap-3">
+      {/* ---------- Form panel ---------- */}
+      <main className="relative z-10 -mt-7 lg:ml-auto lg:mt-0 lg:flex lg:min-h-dvh lg:w-[45%] lg:items-center lg:justify-center lg:px-6 lg:py-5">
+        <div className="mx-auto w-full max-w-[460px] animate-fade-up rounded-t-[2rem] border-white/70 bg-[#fcf8f4] px-5 pb-[max(env(safe-area-inset-bottom),2rem)] pt-6 shadow-[0_-10px_30px_rgba(43,7,8,0.18)] sm:rounded-3xl sm:border sm:p-8 sm:shadow-xl lg:[@media(max-height:760px)]:py-5">
+          {/* Logo row only on desktop; mobile has it in the header */}
+          <div className="hidden items-center justify-center gap-3 lg:flex">
             <img
               src="/logo.png"
               alt=""
@@ -106,7 +131,7 @@ export default function AuthLayout({
           </div>
 
           {showTabs && (
-            <nav className="mt-5 grid grid-cols-2 rounded-xl bg-[#f3e8e1] [@media(max-height:760px)]:mt-3">
+            <nav className="grid grid-cols-2 rounded-xl bg-[#f3e8e1] lg:mt-5 lg:[@media(max-height:760px)]:mt-3">
               <NavLink to="/login" state={location.state} replace className={tabClass}>
                 Login
               </NavLink>
@@ -116,8 +141,8 @@ export default function AuthLayout({
             </nav>
           )}
 
-          <div className="my-5 [@media(max-height:760px)]:my-3">
-            <h1 className="text-2xl font-extrabold tracking-tight text-sidebar sm:text-3xl [@media(max-height:760px)]:text-2xl">
+          <div className="my-5 lg:[@media(max-height:760px)]:my-3">
+            <h1 className="text-2xl font-extrabold tracking-tight text-sidebar sm:text-3xl lg:[@media(max-height:760px)]:text-2xl">
               {title}
             </h1>
             <p className="mt-1 text-sm text-text-muted">{subtitle}</p>

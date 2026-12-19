@@ -241,6 +241,48 @@ export async function listPendingContributions(query) {
   };
 }
 
+export async function listApprovedContributions(query) {
+  const page = query.page || 1;
+  const limit = query.limit || 20;
+
+  const where = { status: "confirmed", type: "payment" };
+
+  const { rows, count } = await Contribution.findAndCountAll({
+    where,
+    include: [
+      {
+        model: GroupMember,
+        as: "groupMember",
+        include: [
+          {
+            model: PurchasingGroup,
+            as: "group",
+            attributes: ["id", "name", "bulk_price"],
+          },
+        ],
+      },
+      {
+        model: User,
+        as: "submitter",
+        attributes: ["id", "full_name", "email"],
+      },
+    ],
+    order: [["verified_at", "DESC"]],
+    limit,
+    offset: (page - 1) * limit,
+  });
+
+  return {
+    contributions: rows,
+    pagination: {
+      page,
+      limit,
+      total: count,
+      totalPages: Math.ceil(count / limit),
+    },
+  };
+}
+
 export async function verifyContribution(contributionId, adminUser) {
   return sequelize.transaction(async (transaction) => {
     const contribution = await Contribution.findByPk(

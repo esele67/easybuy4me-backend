@@ -11,6 +11,8 @@ import withdrawalRoutes from "../modules/withdrawals/routes/withdrawal.routes.js
 import reconciliationRoutes from "../modules/reconciliations/routes/reconciliation.routes.js";
 import uploadRoutes from "../modules/uploads/routes/upload.routes.js";
 import dashboardRoutes from "../modules/dashboard/routes/dashboard.routes.js";
+import resolutionRoutes from "../modules/withdrawals/routes/resolution.routes.js";
+import notificationRoutes from "../modules/notifications/routes/notification.routes.js";
 
 const router = Router();
 
@@ -34,5 +36,7 @@ router.use("/withdrawals", withdrawalRoutes);
 router.use("/reconciliations", reconciliationRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/dashboard", dashboardRoutes);
+router.use("/notifications", notificationRoutes);
+router.use("/withdrawal-resolutions", resolutionRoutes);
 
 export default router;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Search,
   Wallet,
@@ -20,6 +20,11 @@ import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
 const PAGE_SIZE = 20;
+
+const TABS = [
+  { key: "pending", label: "Pending Payments", icon: Clock },
+  { key: "approved", label: "Approved Payments", icon: CheckCircle2 },
+];
 
 const formatPrice = (amount) =>
   `₦${Number(amount || 0).toLocaleString("en-NG", {
@@ -116,6 +121,7 @@ export default function Contributions() {
   const getProduct = useProductLookup();
 
   const [contributions, setContributions] = useState([]);
+  const [activeTab, setActiveTab] = useState("pending");
   const [pagination, setPagination] = useState({
     page: 1,
     limit: PAGE_SIZE,
@@ -131,17 +137,25 @@ export default function Contributions() {
   const [actionModal, setActionModal] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
 
+  // Ignores slow responses from a tab or page the admin has already left.
+  const latestRequest = useRef(0);
+
   const productOf = (item) =>
     getProduct(item?.groupMember?.group, item?.groupMember?.group_id);
 
   const loadContributions = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
 
     try {
-      const response = await contributionService.getPendingContributions({
-        page: pagination.page,
-        limit: pagination.limit,
-      });
+      const params = { page: pagination.page, limit: pagination.limit };
+
+      const response =
+        activeTab === "approved"
+          ? await contributionService.getApprovedContributions(params)
+          : await contributionService.getPendingContributions(params);
+
+      if (requestId !== latestRequest.current) return;
 
       const result = response?.data || {};
 
@@ -151,15 +165,34 @@ export default function Contributions() {
         ...(result.pagination || {}),
       }));
     } catch (error) {
-      showToast(getErrorMessage(error), "error");
+      if (requestId === latestRequest.current) {
+        showToast(getErrorMessage(error), "error");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) {
+        setLoading(false);
+      }
     }
-  }, [pagination.page, pagination.limit, showToast]);
+  }, [activeTab, pagination.page, pagination.limit, showToast]);
 
   useEffect(() => {
     loadContributions();
   }, [loadContributions]);
+
+  const changeTab = (tab) => {
+    if (tab === activeTab) return;
+
+    setActiveTab(tab);
+    setSearch("");
+    setContributions([]);
+    setLoading(true);
+    setPagination((current) => ({
+      ...current,
+      page: 1,
+      total: 0,
+      totalPages: 0,
+    }));
+  };
 
   const filteredContributions = contributions.filter((item) => {
     const member = item.groupMember || {};
@@ -182,9 +215,9 @@ export default function Contributions() {
     return searchText.includes(search.trim().toLowerCase());
   });
 
-  const totalPending = pagination.total;
+  const totalPayments = pagination.total;
 
-  const pendingAmount = contributions.reduce(
+  const displayedAmount = contributions.reduce(
     (total, item) => total + Number(item.amount || 0),
     0
   );
@@ -344,33 +377,37 @@ export default function Contributions() {
             <Eye size={18} />
           </button>
 
-          <button
-            type="button"
-            title="Verify payment"
-            aria-label="Verify payment"
-            disabled={updatingId === item.id}
-            onClick={(event) => {
-              event.stopPropagation();
-              openActionModal(item, "verify");
-            }}
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-green-700 transition hover:bg-green-50 disabled:opacity-40 group-hover/row:text-white group-hover/row:hover:bg-white/20"
-          >
-            <Check size={19} />
-          </button>
+          {item.status === "pending" && (
+            <>
+              <button
+                type="button"
+                title="Verify payment"
+                aria-label="Verify payment"
+                disabled={updatingId === item.id}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openActionModal(item, "verify");
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-green-700 transition hover:bg-green-50 disabled:opacity-40 group-hover/row:text-white group-hover/row:hover:bg-white/20"
+              >
+                <Check size={19} />
+              </button>
 
-          <button
-            type="button"
-            title="Reject payment"
-            aria-label="Reject payment"
-            disabled={updatingId === item.id}
-            onClick={(event) => {
-              event.stopPropagation();
-              openActionModal(item, "reject");
-            }}
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-primary-dark transition hover:bg-blush disabled:opacity-40 group-hover/row:text-white group-hover/row:hover:bg-white/20"
-          >
-            <XCircle size={19} />
-          </button>
+              <button
+                type="button"
+                title="Reject payment"
+                aria-label="Reject payment"
+                disabled={updatingId === item.id}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openActionModal(item, "reject");
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-primary-dark transition hover:bg-blush disabled:opacity-40 group-hover/row:text-white group-hover/row:hover:bg-white/20"
+              >
+                <XCircle size={19} />
+              </button>
+            </>
+          )}
         </div>
       ),
     },
@@ -381,11 +418,17 @@ export default function Contributions() {
       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blush text-primary">
         <CheckCircle2 size={26} />
       </span>
-      <p className="font-bold text-text">No pending payments</p>
+      <p className="font-bold text-text">
+        {activeTab === "pending"
+          ? "No pending payments"
+          : "No approved payments yet"}
+      </p>
       <p className="max-w-sm text-sm text-text-muted">
         {search
           ? "Try another search term."
-          : "All submitted payments have been reviewed."}
+          : activeTab === "pending"
+            ? "All submitted payments have been reviewed."
+            : "Payments approved by the admin will appear here."}
       </p>
     </div>
   );
@@ -403,21 +446,47 @@ export default function Contributions() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <StatCard
-          label="Pending Payments"
-          value={loading ? "..." : totalPending}
-          description="Awaiting admin verification"
-          icon={Clock}
+          label={
+            activeTab === "pending" ? "Pending Payments" : "Approved Payments"
+          }
+          value={loading ? "..." : totalPayments}
+          description={
+            activeTab === "pending"
+              ? "Awaiting admin verification"
+              : "Successfully verified payments"
+          }
+          icon={activeTab === "pending" ? Clock : CheckCircle2}
         />
 
         <StatCard
           label="Payments on This Page"
-          value={loading ? "..." : formatPrice(pendingAmount)}
+          value={loading ? "..." : formatPrice(displayedAmount)}
           description="Total value currently displayed"
           icon={Wallet}
         />
       </div>
 
       <section className="space-y-5 rounded-2xl border border-line bg-cream p-4 shadow-sm sm:p-6">
+        {/* Payment tabs */}
+        <div className="flex flex-wrap gap-2 border-b border-line pb-4">
+          {TABS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={activeTab === key}
+              onClick={() => changeTab(key)}
+              className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition ${
+                activeTab === key
+                  ? "bg-primary-dark text-white shadow-sm"
+                  : "bg-white text-text-muted hover:bg-blush hover:text-primary-dark"
+              }`}
+            >
+              <Icon size={17} />
+              {label}
+            </button>
+          ))}
+        </div>
+
         <div className="relative">
           <Search
             size={18}
