@@ -14,7 +14,7 @@ import memberService from "../../services/memberService";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton, { StatCardSkeleton } from "../../components/ui/Skeleton";
 import WelcomeCard from "../../components/member/WelcomeCard";
-import { hasBeenWelcomed, markBrowseIntroSeen } from "../../utils/onboarding";
+import { markBrowseIntroSeen } from "../../utils/onboarding";
 
 const STYLES = `
   @keyframes md-rise {
@@ -256,9 +256,6 @@ export default function MemberDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  // Read once on mount: first visit says "Welcome", later visits "Welcome back".
-  const [returning] = useState(() => hasBeenWelcomed(user));
-
   const [memberships, setMemberships] = useState([]);
   const [contributions, setContributions] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
@@ -379,7 +376,7 @@ export default function MemberDashboard() {
           {showWelcome && !hasHistory ? (
             <>
               <h1 className="text-2xl font-extrabold text-text sm:text-3xl">
-                {returning ? "Welcome back" : "Welcome"}, {firstName}!
+                Your dashboard
               </h1>
               <p className="mt-1 text-sm text-text-muted">
                 Let's get you into your first group.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ShoppingBag } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
@@ -202,14 +202,27 @@ export default function WelcomeCard({
   actionLabel = "Browse available products",
 }) {
   const { user } = useAuth();
+  const userId = user?.id;
 
-  // Read once on mount so the greeting doesn't flip while the card is open.
-  const [returning] = useState(() => hasBeenWelcomed(user));
+  const [returning, setReturning] = useState(false);
 
-  // From now on this person has been greeted once already.
+  // Remembers which user has already been checked, so a repeated effect run
+  // (React StrictMode in development) can't read the flag we just saved and
+  // wrongly turn a brand-new member into a "returning" one.
+  const checkedFor = useRef(null);
+
+  // Check the welcome status only once the real user id is known, then save
+  // it against that id.
   useEffect(() => {
-    markWelcomed(user);
-  }, [user]);
+    if (userId == null) return;
+    if (checkedFor.current === userId) return;
+
+    checkedFor.current = userId;
+
+    const alreadyWelcomed = hasBeenWelcomed({ id: userId });
+    setReturning(alreadyWelcomed);
+    markWelcomed({ id: userId });
+  }, [userId]);
 
   const greeting = returning ? "Good to have you back" : "Welcome";
 

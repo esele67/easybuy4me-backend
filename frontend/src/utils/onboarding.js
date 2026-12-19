@@ -104,20 +104,29 @@ export const markBrowseIntroSeen = (user) => {
 
 // ---------------------------------------------------------------------------
 // "Welcome" the first time, "Good to have you back" after that.
+// Keyed by the real user id only. With no id yet there is no key, so nothing
+// is read or saved until the authenticated user has loaded.
 // ---------------------------------------------------------------------------
-const welcomedKey = (user) => `${WELCOMED_PREFIX}${user?.id ?? "user"}`;
+const welcomedKey = (user) =>
+  user?.id != null ? `${WELCOMED_PREFIX}${user.id}` : null;
 
 export const hasBeenWelcomed = (user) => {
+  const key = welcomedKey(user);
+  if (!key) return false;
+
   try {
-    return localStorage.getItem(welcomedKey(user)) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 };
 
 export const markWelcomed = (user) => {
+  const key = welcomedKey(user);
+  if (!key) return;
+
   try {
-    localStorage.setItem(welcomedKey(user), "1");
+    localStorage.setItem(key, "1");
   } catch {
     /* ignore */
   }

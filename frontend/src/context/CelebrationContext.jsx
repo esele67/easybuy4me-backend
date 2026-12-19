@@ -131,7 +131,7 @@ function SceneFrame({ label, children }) {
       viewBox="0 0 240 180"
       role="img"
       aria-label={label}
-      className="cm-art mx-auto h-auto w-full max-w-[16rem]"
+      className="cm-art mx-auto h-auto w-full max-w-[12rem]"
     >
       <ellipse cx="120" cy="100" rx="104" ry="70" fill={CREAM} opacity="0.7" />
       {children}
@@ -419,7 +419,7 @@ function CelebrationModal({ celebration, name, onClose, onAction }) {
 
   return (
     <div
-      className="cm-backdrop fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
+      className="cm-backdrop fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -430,7 +430,7 @@ function CelebrationModal({ celebration, name, onClose, onAction }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="cm-sheet relative max-h-[94dvh] w-full overflow-y-auto rounded-t-3xl border border-line bg-cream shadow-2xl sm:max-w-md sm:rounded-3xl"
+        className="cm-sheet relative max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-line bg-cream shadow-2xl"
       >
         <button
           type="button"
@@ -441,27 +441,27 @@ function CelebrationModal({ celebration, name, onClose, onAction }) {
           <X size={18} />
         </button>
 
-        <div className="relative bg-gradient-to-b from-blush to-cream px-6 pb-2 pt-10">
+        <div className="relative bg-gradient-to-b from-blush to-cream px-4 pb-0 pt-7">
           {!content.calm && <Confetti />}
           <Scene />
         </div>
 
-        <div className="px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 text-center">
+        <div className="px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-dark px-3 py-1 text-xs font-bold text-white">
             <Star size={12} fill="currentColor" />
             {content.eyebrow}
           </span>
 
-          <h2 id={titleId} className="mt-3 text-2xl font-extrabold text-text">
+          <h2 id={titleId} className="mt-2 text-xl font-extrabold text-text">
             {content.title}
           </h2>
-          <p className="mt-1 text-base font-bold text-primary-dark">{content.heading}</p>
-          <p className="mx-auto mt-3 max-w-xs text-sm leading-relaxed text-text-muted">
+          <p className="mt-1 text-sm font-bold text-primary-dark">{content.heading}</p>
+          <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-text-muted">
             {content.message}
           </p>
 
           {content.steps && (
-            <ol className="mx-auto mt-5 max-w-xs space-y-2 text-left">
+            <ol className="mx-auto mt-3 max-w-xs space-y-1.5 text-left">
               {content.steps.map((step, index) => (
                 <li
                   key={step}
@@ -477,12 +477,12 @@ function CelebrationModal({ celebration, name, onClose, onAction }) {
           )}
 
           {content.follow && (
-            <p className="mx-auto mt-4 max-w-xs rounded-xl bg-white p-3 text-sm font-semibold text-primary-dark">
+            <p className="mx-auto mt-3 max-w-xs rounded-xl bg-white p-2.5 text-xs font-semibold text-primary-dark">
               {content.follow}
             </p>
           )}
 
-          <div className="mt-6 flex flex-col gap-2">
+          <div className="mt-4 flex flex-col gap-1.5">
             <button
               ref={buttonRef}
               type="button"
