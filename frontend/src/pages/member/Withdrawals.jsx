@@ -17,6 +17,20 @@ import { useToast } from "../../context/ToastContext";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
 
+const STYLES = `
+  @keyframes wd-rise {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .wd-rise {
+    animation: wd-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wd-rise { animation: none; }
+  }
+`;
+
 // text-base on mobile stops iOS from zooming into the field on focus.
 const input =
   "w-full rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-primary sm:text-sm";
@@ -54,31 +68,34 @@ const STATUS = {
 
 const EMPTY_BANK = { bank_name: "", account_name: "", account_number: "" };
 
-// Same stat card as the other pages, compact on mobile.
-function StatCard({ label, value, description, icon: Icon }) {
+// Same stat card as the Contributions and admin pages.
+function StatCard({ label, value, description, icon: Icon, index = 0 }) {
   return (
-    <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-primary-dark/15 bg-cream p-3.5 shadow-md transition duration-200 sm:p-5 sm:hover:-translate-y-0.5 sm:hover:border-primary-dark sm:hover:bg-primary-dark sm:hover:shadow-lg sm:hover:shadow-primary-dark/25">
+    <div
+      className="wd-rise group relative min-w-0 overflow-hidden rounded-2xl border border-primary-dark/15 bg-cream p-5 shadow-md transition duration-200 hover:-translate-y-0.5 hover:border-primary-dark hover:bg-primary-dark hover:shadow-lg hover:shadow-primary-dark/25"
+      style={{ "--d": `${index * 70}ms` }}
+    >
       <Icon
         aria-hidden="true"
         strokeWidth={2.2}
-        className="pointer-events-none absolute -bottom-4 -right-2 h-16 w-16 text-primary opacity-[0.07] transition duration-200 sm:-bottom-5 sm:-right-3 sm:h-24 sm:w-24 sm:group-hover:text-white sm:group-hover:opacity-10"
+        className="pointer-events-none absolute -bottom-5 -right-3 h-24 w-24 text-primary opacity-[0.07] transition duration-200 group-hover:text-white group-hover:opacity-10"
       />
 
-      <div className="relative flex items-start justify-between gap-2">
-        <h3 className="min-w-0 text-sm font-bold text-text transition-colors duration-200 sm:text-base sm:group-hover:text-white">
+      <div className="relative flex items-start justify-between gap-3">
+        <h3 className="min-w-0 text-base font-bold text-text transition-colors duration-200 group-hover:text-white">
           {label}
         </h3>
 
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-dark text-white shadow-sm transition-colors duration-200 sm:h-12 sm:w-12 sm:rounded-2xl sm:group-hover:bg-white sm:group-hover:text-primary-dark">
-          <Icon size={18} className="sm:h-[22px] sm:w-[22px]" />
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-dark text-white shadow-sm transition-colors duration-200 group-hover:bg-white group-hover:text-primary-dark">
+          <Icon size={22} />
         </span>
       </div>
 
-      <div className="relative mt-2 sm:mt-3">
-        <p className="text-2xl font-extrabold leading-none text-text transition-colors duration-200 sm:text-3xl sm:group-hover:text-white">
+      <div className="relative mt-3">
+        <p className="break-words text-3xl font-extrabold leading-none text-text transition-colors duration-200 group-hover:text-white">
           {value}
         </p>
-        <p className="mt-1.5 line-clamp-2 text-xs text-text-muted transition-colors duration-200 sm:mt-2 sm:text-sm sm:group-hover:text-white/75">
+        <p className="mt-2 text-sm text-text-muted transition-colors duration-200 group-hover:text-white/75">
           {description}
         </p>
       </div>
@@ -389,6 +406,8 @@ export default function Withdrawals() {
 
   return (
     <div className="min-w-0 space-y-5 sm:space-y-6 lg:space-y-8">
+      <style>{STYLES}</style>
+
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-extrabold text-text sm:text-3xl">
@@ -410,10 +429,11 @@ export default function Withdrawals() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        {stats.map(([label, value, description, icon]) => (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map(([label, value, description, icon], index) => (
           <StatCard
             key={label}
+            index={index}
             label={label}
             value={value}
             description={description}
