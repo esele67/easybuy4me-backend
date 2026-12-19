@@ -13,6 +13,9 @@ import openapiDocument from "./docs/openapi.js";
 
 const app = express();
 
+// Trust Render's reverse proxy for accurate client IP detection
+app.set("trust proxy", 1);
+
 app.use(helmet());
 
 app.use(cors({
