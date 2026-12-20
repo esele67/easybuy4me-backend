@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, RefreshCw, Undo2, Wallet } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Flag,
+  LogOut,
+  RefreshCw,
+  Undo2,
+  UserMinus,
+  UserPlus,
+  Wallet,
+} from "lucide-react";
 
 import memberService from "../../services/memberService";
 import ProductThumb from "../../components/ui/ProductThumb";
@@ -37,6 +47,9 @@ const REVIEW = {
   rejected: "Rejected. It needs correction before it can be approved.",
 };
 
+const INACTIVE = ["withdrawn", "removed"];
+const ACTIVITY_PREVIEW = 5;
+
 // payment_deadline is a date only (YYYY-MM-DD).
 const deadlineText = (value) => {
   if (!value) return "No deadline";
@@ -58,6 +71,41 @@ const deadlineText = (value) => {
   return `${date} (${days} day${days === 1 ? "" : "s"} left)`;
 };
 
+// "Today", "Yesterday", "6 Nov" or "26 Oct 2025".
+const whenText = (value) => {
+  if (!value) return "";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const startOfDay = (input) => {
+    const copy = new Date(input);
+    copy.setHours(0, 0, 0, 0);
+    return copy;
+  };
+
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString("en-NG", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+};
+
+const unitsText = (quantity) => {
+  const count = Number(quantity) || 0;
+  return `${count} unit${count === 1 ? "" : "s"}`;
+};
+
+const percentOf = (value, total) =>
+  Number(total) > 0
+    ? Math.min(100, Math.max(0, (Number(value) / Number(total)) * 100))
+    : 0;
+
 function FactRow({ label, value }) {
   return (
     <div className="flex items-start justify-between gap-4 px-4 py-3">
@@ -69,52 +117,322 @@ function FactRow({ label, value }) {
   );
 }
 
-function MemberRow({ member }) {
+// One amount per line, so a figure can never be pushed onto a second line.
+function AmountLine({ label, value, tone = "text-text" }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2.5">
+      <dt className="text-sm text-text-muted">{label}</dt>
+      <dd
+        className={`whitespace-nowrap text-right text-base font-extrabold tabular-nums ${tone}`}
+      >
+        {money(value)}
+      </dd>
+    </div>
+  );
+}
+
+function Avatar({ name, highlight = false }) {
+  return (
+    <span
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${
+        highlight ? "bg-primary-dark text-white" : "bg-blush text-primary-dark"
+      }`}
+    >
+      {String(name || "?").charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+// The signed-in member's own card: units, status and a clean amounts list.
+function MyMembershipCard({ member, canPay, membershipId }) {
   const [label, tone] = PAYMENT[member.payment_status] || PAYMENT.yet_to_pay;
+  const showAmounts = member.amount_paid !== undefined;
 
   return (
-    <li className="px-4 py-3.5">
+    <Card className="p-4">
       <div className="flex items-center gap-3">
-        <span
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${
-            member.is_you
-              ? "bg-primary-dark text-white"
-              : "bg-blush text-primary-dark"
-          }`}
-        >
-          {String(member.full_name || "?").charAt(0).toUpperCase()}
-        </span>
-
+        <Avatar name={member.full_name} highlight />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold text-text">
-            {member.full_name}
-            {member.is_you && " (you)"}
+          <p className="break-words text-sm font-bold text-text">
+            {member.full_name} (you)
           </p>
-          <p className="truncate text-xs capitalize text-text-muted">
-            {member.quantity} unit(s) · {member.membership_status}
+          <p className="text-xs capitalize text-text-muted">
+            {unitsText(member.quantity)} · {member.membership_status}
           </p>
         </div>
-
         <Pill tone={tone}>{label}</Pill>
       </div>
 
-      {member.amount_paid !== undefined && (
-        <dl className="mt-3 grid grid-cols-3 gap-3 rounded-xl bg-cream p-3 text-xs">
-          {[
-            ["Due", member.amount_due],
-            ["Paid", member.amount_paid],
-            ["Outstanding", member.outstanding],
-          ].map(([title, value]) => (
-            <div key={title} className="min-w-0">
-              <dt className="text-text-muted">{title}</dt>
-              <dd className="break-words text-sm font-extrabold text-text">
-                {money(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      {showAmounts && (
+        <>
+          <dl className="mt-3 divide-y divide-dashed divide-line">
+            <AmountLine label="Amount due" value={member.amount_due} />
+            <AmountLine
+              label="Paid so far"
+              value={member.amount_paid}
+              tone="text-green-600"
+            />
+            <AmountLine
+              label="Outstanding balance"
+              value={member.outstanding}
+            />
+          </dl>
+
+          <div className="mt-2">
+            <ProgressBar
+              confirmed={percentOf(member.amount_paid, member.amount_due)}
+              label="Your payment progress"
+            />
+          </div>
+        </>
       )}
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        {canPay && (
+          <Link
+            to={`/member/contributions?membership_id=${membershipId}`}
+            className={primaryButtonClass}
+          >
+            <Wallet size={17} />
+            Payments
+          </Link>
+        )}
+        <Link to="/member/withdrawals" className={secondaryButtonClass}>
+          <Undo2 size={17} />
+          Withdrawals
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
+// A participant in the group list: full name, units and payment status.
+function MemberRow({ member, isCreator }) {
+  const [label, tone] = PAYMENT[member.payment_status] || PAYMENT.yet_to_pay;
+  const inactive = INACTIVE.includes(member.membership_status);
+  const showAmounts = member.amount_paid !== undefined;
+  const percent = percentOf(member.amount_paid, member.amount_due);
+
+  return (
+    <li className={`px-4 py-3.5 ${inactive ? "opacity-60" : ""}`}>
+      <div className="flex items-start gap-3">
+        <Avatar name={member.full_name} highlight={member.is_you} />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="break-words text-sm font-bold text-text">
+              {member.full_name}
+              {member.is_you && " (you)"}
+            </p>
+            {isCreator && <Pill tone="brand">Creator</Pill>}
+          </div>
+
+          <p className="mt-0.5 text-xs capitalize text-text-muted">
+            {unitsText(member.quantity)} · {member.membership_status}
+          </p>
+
+          <div className="mt-2">
+            <Pill tone={tone}>{label}</Pill>
+          </div>
+
+          {showAmounts && (
+            <div className="mt-3">
+              <ProgressBar
+                confirmed={percent}
+                label={`${member.full_name} payment progress`}
+              />
+              <p className="mt-1.5 flex items-center justify-between gap-3 text-xs text-text-muted">
+                <span className="whitespace-nowrap tabular-nums">
+                  {money(member.amount_paid)} of {money(member.amount_due)}
+                </span>
+                <span className="font-bold tabular-nums">
+                  {Math.round(percent)}%
+                </span>
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
     </li>
+  );
+}
+
+// Small count chips: how many people are paid, partial, yet to pay, and so on.
+function MemberSummary({ members }) {
+  const counts = members.reduce((acc, member) => {
+    const key = PAYMENT[member.payment_status]
+      ? member.payment_status
+      : "yet_to_pay";
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+
+  const order = [
+    "paid",
+    "partially_paid",
+    "yet_to_pay",
+    "withdrawal_requested",
+    "withdrawn",
+    "removed",
+  ];
+
+  const chips = order.filter((key) => counts[key]);
+  if (chips.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap gap-2 border-b border-line px-4 py-3">
+      {chips.map((key) => (
+        <Pill key={key} tone={PAYMENT[key][1]}>
+          {counts[key]} {PAYMENT[key][0]}
+        </Pill>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Group activity
+// Reads data.activity when the API sends it: an array of
+//   { id, type, member_name, is_you, created_at, amount? }
+// with type one of: created, joined, payment, withdrawal_requested,
+// withdrawn (or left), removed. The amount of another member's payment is
+// never shown. Until the API sends data.activity, a list is built from the
+// members' current statuses so the card is never empty for those events.
+// ---------------------------------------------------------------------------
+const ACTIVITY_STYLE = {
+  created: { icon: Flag, tone: "bg-green-100 text-green-700" },
+  joined: { icon: UserPlus, tone: "bg-green-100 text-green-700" },
+  payment: { icon: Wallet, tone: "bg-green-100 text-green-700" },
+  withdrawal_requested: { icon: Undo2, tone: "bg-purple-100 text-purple-700" },
+  withdrawn: { icon: LogOut, tone: "bg-gray-200 text-gray-700" },
+  removed: { icon: UserMinus, tone: "bg-red-100 text-red-700" },
+};
+
+const activityType = (type) => (type === "left" ? "withdrawn" : type);
+
+const activitySentence = (item) => {
+  const type = activityType(item.type);
+  const you = Boolean(item.is_you);
+  const name = you ? "You" : item.member_name || "A member";
+
+  switch (type) {
+    case "created":
+      return [name, "created the group"];
+    case "joined":
+      return [name, "joined the group"];
+    case "payment":
+      return you && item.amount
+        ? [name, `contributed ${money(item.amount)}`]
+        : [name, "made a payment"];
+    case "withdrawal_requested":
+      return [name, "asked to withdraw from the group"];
+    case "withdrawn":
+      return [name, "left the group"];
+    case "removed":
+      return [name, you ? "were removed from the group" : "was removed from the group"];
+    default:
+      return [name, item.message || "had an update"];
+  }
+};
+
+const activityFromMembers = (members) =>
+  members.flatMap((member) => {
+    const base = {
+      id: `member-${member.id}`,
+      member_name: member.full_name,
+      is_you: member.is_you,
+    };
+
+    if (member.membership_status === "removed") {
+      return [{ ...base, type: "removed" }];
+    }
+    if (member.membership_status === "withdrawn") {
+      return [{ ...base, type: "withdrawn" }];
+    }
+    if (member.payment_status === "withdrawal_requested") {
+      return [{ ...base, type: "withdrawal_requested" }];
+    }
+    return [];
+  });
+
+function ActivityCard({ activity, members }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const items = useMemo(() => {
+    const source =
+      Array.isArray(activity) && activity.length > 0
+        ? activity
+        : activityFromMembers(members);
+
+    return [...source].sort(
+      (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+    );
+  }, [activity, members]);
+
+  if (items.length === 0) return null;
+
+  const visible = expanded ? items : items.slice(0, ACTIVITY_PREVIEW);
+
+  return (
+    <section>
+      <SectionHeader title="Group activity" />
+      <Card className="p-4">
+        <ul>
+          {visible.map((item, index) => {
+            const style =
+              ACTIVITY_STYLE[activityType(item.type)] || ACTIVITY_STYLE.joined;
+            const Icon = style.icon;
+            const [name, text] = activitySentence(item);
+            const when = whenText(item.created_at);
+            const isLast = index === visible.length - 1;
+
+            return (
+              <li
+                key={item.id ?? index}
+                className={`relative flex gap-3 ${isLast ? "" : "pb-5"}`}
+              >
+                {!isLast && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-4 top-9 bottom-0 -ml-px w-px bg-line"
+                  />
+                )}
+
+                <span
+                  className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${style.tone}`}
+                >
+                  <Icon size={15} />
+                </span>
+
+                <div className="min-w-0 flex-1 pt-1">
+                  <p className="break-words text-sm text-text">
+                    <span className="font-bold">{name}</span> {text}
+                  </p>
+                  {when && (
+                    <p className="mt-0.5 text-xs text-text-muted">{when}</p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {items.length > ACTIVITY_PREVIEW && (
+          <button
+            type="button"
+            onClick={() => setExpanded((open) => !open)}
+            aria-expanded={expanded}
+            className={`mt-4 w-full ${secondaryButtonClass}`}
+          >
+            {expanded ? "Show less" : "View all activity"}
+            <ChevronDown
+              size={16}
+              className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+            />
+          </button>
+        )}
+      </Card>
+    </section>
   );
 }
 
@@ -182,7 +500,7 @@ export default function MemberGroupDetails({ id }) {
 
   const totals = viewer.can_see_amounts
     ? members
-        .filter((m) => !["withdrawn", "removed"].includes(m.membership_status))
+        .filter((m) => !INACTIVE.includes(m.membership_status))
         .reduce(
           (sum, m) => ({
             paid: sum.paid + Number(m.amount_paid),
@@ -197,6 +515,11 @@ export default function MemberGroupDetails({ id }) {
     Boolean(me) &&
     Boolean(data.my_membership_id) &&
     me.membership_status === "active";
+
+  // Marks the group creator in the list.
+  const isCreator = (member) =>
+    Boolean(member.is_leader) ||
+    (Boolean(group.leader_name) && member.full_name === group.leader_name);
 
   const facts = [
     ["Group status", titleCase(group.status)],
@@ -273,26 +596,11 @@ export default function MemberGroupDetails({ id }) {
         {me && (
           <section>
             <SectionHeader title="Your membership" />
-            <Card className="p-4">
-              <MemberRow member={me} />
-              {(canPay || me) && (
-                <div className="mt-3 grid gap-2 px-4 pb-1 sm:grid-cols-2">
-                  {canPay && (
-                    <Link
-                      to={`/member/contributions?membership_id=${data.my_membership_id}`}
-                      className={primaryButtonClass}
-                    >
-                      <Wallet size={17} />
-                      Payments
-                    </Link>
-                  )}
-                  <Link to="/member/withdrawals" className={secondaryButtonClass}>
-                    <Undo2 size={17} />
-                    Withdrawals
-                  </Link>
-                </div>
-              )}
-            </Card>
+            <MyMembershipCard
+              member={me}
+              canPay={canPay}
+              membershipId={data.my_membership_id}
+            />
           </section>
         )}
 
@@ -336,14 +644,21 @@ export default function MemberGroupDetails({ id }) {
             </p>
           ) : (
             <Card className="overflow-hidden">
+              <MemberSummary members={members} />
               <ul className="divide-y divide-line">
                 {members.map((member) => (
-                  <MemberRow key={member.id} member={member} />
+                  <MemberRow
+                    key={member.id}
+                    member={member}
+                    isCreator={isCreator(member)}
+                  />
                 ))}
               </ul>
             </Card>
           )}
         </section>
+
+        <ActivityCard activity={data.activity} members={members} />
       </div>
     </div>
   );
