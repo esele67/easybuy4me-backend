@@ -110,7 +110,7 @@ const Modal = ({
                   type="button"
                   onClick={onClose}
                   aria-label="Close"
-                  className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-text-muted transition active:bg-black/10"
+                  className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fill text-text-muted transition active:bg-black/10"
                 >
                   <X size={18} />
                 </button>

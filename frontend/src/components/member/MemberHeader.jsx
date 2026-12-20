@@ -43,19 +43,24 @@ export default function MemberHeader({ unread = 0 }) {
       <header className="sticky top-0 z-30 bg-page/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:hidden">
         <div className="mx-auto flex h-14 max-w-4xl items-center gap-2 px-4 sm:px-6">
           {meta.home && (
-            // Home: logo on the left; bell and avatar on the right
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream shadow-sm">
-                <img
-                  src="/logo.png"
-                  alt=""
-                  className="h-6 w-6 object-contain mix-blend-multiply"
-                />
+            // Home: avatar, "Welcome back" and the name on the left
+            <Link
+              to="/account/profile"
+              aria-label="My account"
+              className="flex min-w-0 flex-1 items-center gap-3 transition-opacity active:opacity-60"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-dark text-base font-bold text-white">
+                {initial}
               </span>
-              <p className="truncate text-lg font-extrabold tracking-tight text-primary-dark">
-                EasyBuy4Me
-              </p>
-            </div>
+              <span className="min-w-0">
+                <span className="block text-xs leading-4 text-text-muted">
+                  Welcome back
+                </span>
+                <span className="block truncate text-base font-extrabold leading-5 text-text">
+                  {firstNameOf(user, "Member")}
+                </span>
+              </span>
+            </Link>
           )}
 
           {meta.root && !meta.home && (
@@ -85,19 +90,10 @@ export default function MemberHeader({ unread = 0 }) {
           <BellLink
             unread={unread}
             className={`h-11 w-11 shrink-0 rounded-full transition-opacity active:opacity-50 ${
-              meta.home ? "bg-white text-text shadow-sm" : "text-text"
+              meta.home ? "bg-white text-text shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-text"
             }`}
           />
 
-          {meta.home && (
-            <Link
-              to="/account/profile"
-              aria-label="My account"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-dark text-sm font-bold text-white transition-opacity active:opacity-60"
-            >
-              {initial}
-            </Link>
-          )}
         </div>
       </header>
 

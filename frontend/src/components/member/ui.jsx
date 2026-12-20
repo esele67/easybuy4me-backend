@@ -405,6 +405,7 @@ export function ProductPhoto({
   name = "Product",
   alt,
   size,
+  fit = "cover",
   className = "",
 }) {
   const imageUrl = src || image;
@@ -413,13 +414,17 @@ export function ProductPhoto({
 
   return (
     <div
-      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-cream ${sizeClass} ${className}`}
+      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f7f2ec] ${sizeClass} ${className}`}
     >
       {imageUrl ? (
         <img
           src={imageUrl}
           alt={alt || name}
-          className="h-full w-full object-cover"
+          className={
+            fit === "contain"
+              ? "img-blend h-full w-full object-contain p-2"
+              : "h-full w-full object-cover"
+          }
           loading="lazy"
         />
       ) : (
@@ -452,7 +457,7 @@ export function ProgressBar({
   return (
     <div
       className={`flex h-2 w-full overflow-hidden rounded-full ${
-        light ? "bg-white/20" : "bg-gray-100"
+        light ? "bg-[#fff]/20" : "bg-gray-100"
       } ${className}`}
       role="progressbar"
       aria-valuemin={0}
@@ -461,14 +466,14 @@ export function ProgressBar({
     >
       <div
         className={`h-full rounded-l-full transition-all ${
-          light ? "bg-white" : "bg-green-500"
+          light ? "bg-[#fff]" : "bg-green-500"
         }`}
         style={{ width: `${confirmedWidth}%` }}
       />
 
       <div
         className={`h-full transition-all ${
-          light ? "bg-white/50" : "bg-amber-400"
+          light ? "bg-[#fff]/50" : "bg-amber-400"
         }`}
         style={{ width: `${pendingWidth}%` }}
       />

@@ -4,7 +4,7 @@ import { ShoppingBag } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { hasBeenWelcomed, markWelcomed } from "../../utils/onboarding";
 
-const STYLES = `
+export const ILLUSTRATION_STYLES = `
   @keyframes wc-pulse {
     0%   { box-shadow: 0 0 0 0 rgb(107 15 18 / 0.35); }
     70%  { box-shadow: 0 0 0 14px rgb(107 15 18 / 0); }
@@ -89,13 +89,13 @@ function Sparkle({ x, y, delay, size = 6 }) {
 // Animated "group buying" scene: products drop into a cart while a group
 // of buyers looks on and a discount tag swings. The backdrop is a soft
 // radial glow that fades into the page, so nothing frames the scene.
-function BuyingIllustration() {
+export function BuyingIllustration({ className = "w-full max-w-[11rem]" }) {
   return (
     <svg
       viewBox="0 0 240 190"
       role="img"
       aria-label="Shopping cart filling with products while a group of buyers saves together"
-      className="wc-art h-auto w-full max-w-[19rem]"
+      className={`wc-art h-auto ${className}`}
     >
       <defs>
         <radialGradient id="wc-glow" cx="50%" cy="55%" r="55%">
@@ -219,19 +219,19 @@ export default function WelcomeCard({
   const greeting = returning ? "Good to have you back" : "Welcome";
 
   return (
-    <section className="flex flex-col items-center px-2 pb-2 pt-4 text-center">
-      <style>{STYLES}</style>
+    <section className="flex flex-col items-center px-2 pb-1 pt-2 text-center">
+      <style>{ILLUSTRATION_STYLES}</style>
 
       <BuyingIllustration />
 
       <h2
-        className="wc-rise mt-2 text-[28px] font-extrabold leading-tight tracking-tight text-text"
+        className="wc-rise mt-1 text-[22px] font-extrabold leading-tight tracking-tight text-text"
         style={{ "--d": "0.1s" }}
       >
         {name ? `${greeting}, ${name}!` : `${greeting}!`}
       </h2>
       <p
-        className="wc-rise mt-2 max-w-xs text-[15px] leading-6 text-text-muted"
+        className="wc-rise mt-1.5 max-w-[16rem] text-sm leading-5 text-text-muted"
         style={{ "--d": "0.2s" }}
       >
         Pick a product, join a buying group and pay less together.
@@ -241,11 +241,11 @@ export default function WelcomeCard({
         type="button"
         onClick={onAction}
         style={{ "--d": "0.3s" }}
-        className={`wc-rise mt-7 flex h-14 w-full max-w-sm items-center justify-center gap-2 rounded-2xl bg-primary-dark text-base font-bold text-white transition active:scale-[0.98] active:opacity-90 ${
+        className={`wc-rise mt-4 flex h-11 items-center justify-center gap-2 rounded-full bg-primary-dark px-7 text-sm font-bold text-white transition active:scale-[0.98] active:opacity-90 ${
           pulsing ? "wc-pulse" : ""
         }`}
       >
-        <ShoppingBag size={20} />
+        <ShoppingBag size={17} />
         {actionLabel}
       </button>
     </section>

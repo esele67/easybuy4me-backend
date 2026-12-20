@@ -4,10 +4,10 @@ import { Minus, Plus } from "lucide-react";
 // Filled inputs (grey field, brand outline when focused), 16px text so
 // iPhones do not zoom in, 48px tall for easy tapping.
 export const inputClass =
-  "h-12 w-full rounded-xl border border-transparent bg-black/[0.05] px-4 text-base text-text outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:bg-white focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-60";
+  "h-12 w-full rounded-xl border border-transparent bg-fill px-4 text-base text-text outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:bg-white focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-60";
 
 export const textareaClass =
-  "w-full resize-none rounded-xl border border-transparent bg-black/[0.05] px-4 py-3 text-base text-text outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:bg-white focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full resize-none rounded-xl border border-transparent bg-fill px-4 py-3 text-base text-text outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:bg-white focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-60";
 
 // Main action: solid brand colour. Other action: soft tinted button.
 export const primaryButtonClass =
@@ -80,7 +80,7 @@ export function Segmented({ options, value, onChange, label }) {
     <div
       role="radiogroup"
       aria-label={label}
-      className="grid grid-cols-2 gap-1 rounded-xl bg-black/[0.06] p-1 sm:grid-cols-4"
+      className="grid grid-cols-2 gap-1 rounded-xl bg-fill p-1 sm:grid-cols-4"
     >
       {options.map(([optionValue, optionLabel]) => (
         <button
@@ -135,7 +135,7 @@ export function Stepper({ id, value, onChange, max = Infinity, label = "units" }
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => set(value)}
-        className="h-12 min-w-0 flex-1 rounded-xl border border-transparent bg-black/[0.05] px-3 text-center text-xl font-extrabold text-text outline-none focus:border-primary-dark focus:bg-white focus:ring-4 focus:ring-primary/10"
+        className="h-12 min-w-0 flex-1 rounded-xl border border-transparent bg-fill px-3 text-center text-xl font-extrabold text-text outline-none focus:border-primary-dark focus:bg-white focus:ring-4 focus:ring-primary/10"
       />
 
       <button

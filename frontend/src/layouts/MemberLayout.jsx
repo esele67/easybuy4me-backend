@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+// layouts/MemberLayout.jsx
+import { useEffect, useLayoutEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import MemberHeader from "../components/member/MemberHeader.jsx";
@@ -8,10 +9,17 @@ import {
 } from "../components/member/MemberNav.jsx";
 import { ConnectionBanner } from "../components/member/PwaBanners.jsx";
 import useMemberNotifications from "../hooks/useMemberNotifications.js";
+import { applyTheme, clearTheme, readTheme } from "../hooks/useTheme.js";
 
 export default function MemberLayout() {
   const { pathname } = useLocation();
   const { unread } = useMemberNotifications({ poll: true });
+
+  // Dark mode only applies while inside the member app.
+  useLayoutEffect(() => {
+    applyTheme(readTheme());
+    return clearTheme;
+  }, []);
 
   // Every screen opens at the top, like a native app.
   useEffect(() => {
