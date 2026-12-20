@@ -338,7 +338,7 @@ const BLOCKING_RESOLUTIONS = [
  * THIS member may take it, and why not, using the same rules as
  * joinAsReplacement, which still re-checks everything when the member joins.
  */
-export async function listReplacementVacancies(currentUser, { product_id } = {}) {
+export async function listReplacementVacancies(currentUser, { product_id, group_id } = {}) {
   const now = new Date();
 
   const requests = await WithdrawalRequest.findAll({
@@ -364,6 +364,7 @@ export async function listReplacementVacancies(currentUser, { product_id } = {})
             required: true,
             where: {
               status: "open",
+              ...(group_id ? { id: group_id } : {}),
               ...(product_id ? { product_id } : {}),
             },
             include: [

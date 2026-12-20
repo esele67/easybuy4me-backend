@@ -230,6 +230,7 @@ function GroupCard({
   anyJoining,
   onQuantityChange,
   onJoin,
+  onReplacementJoined,
 }) {
   const maximum = Number(group.max_units_per_member);
   const limit = maximum > 0 ? maximum : Infinity;
@@ -335,7 +336,14 @@ function GroupCard({
       {standing ? (
         <JoinedPanel standing={standing} product={product} />
       ) : (
-        <div className="mt-5 border-t border-line pt-4">
+        <div className="mt-5 space-y-4 border-t border-line pt-4">
+          {/* Only for this group, and only when a place is open in it. */}
+          <ReplacementVacancies
+            groupId={group.id}
+            onJoined={onReplacementJoined}
+          />
+
+          <div>
           <label
             htmlFor={`quantity-${group.id}`}
             className="mb-2 block text-sm font-semibold text-text"
@@ -407,6 +415,7 @@ function GroupCard({
               {joining && <Loader2 size={17} className="animate-spin" />}
               {joining ? "Joining..." : "Join group"}
             </button>
+          </div>
           </div>
         </div>
       )}
@@ -646,17 +655,6 @@ export default function ProductDetails() {
         </div>
       </section>
 
-      {/* Places left by withdrawing members. Hidden when there are none. */}
-      <ReplacementVacancies
-        productId={id}
-        onJoined={() =>
-          Promise.all([
-            refreshStanding({ silent: true }),
-            loadProductDetails({ silent: true }),
-          ])
-        }
-      />
-
       <section className="space-y-5 rounded-2xl border border-white/50 bg-cream p-4 shadow-md sm:p-6">
         <SectionHeading
           title="Available purchasing groups"
@@ -688,6 +686,12 @@ export default function ProductDetails() {
                 anyJoining={joiningGroupId !== null}
                 onQuantityChange={handleQuantityChange}
                 onJoin={handleJoinGroup}
+                onReplacementJoined={() =>
+                  Promise.all([
+                    refreshStanding({ silent: true }),
+                    loadProductDetails({ silent: true }),
+                  ])
+                }
               />
             ))}
           </div>

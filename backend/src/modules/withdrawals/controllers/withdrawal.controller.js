@@ -112,8 +112,14 @@ export const getReplacementVacancies = asyncHandler(async (req, res) => {
   );
   if (!parsed.success) throw new ApiError(400, "Enter a valid product.");
 
+  const group = z.coerce.number().int().positive().optional().safeParse(
+    req.query.group_id || undefined
+  );
+  if (!group.success) throw new ApiError(400, "Enter a valid group.");
+
   const vacancies = await withdrawalService.listReplacementVacancies(req.user, {
     product_id: parsed.data,
+    group_id: group.data,
   });
 
   res.json({

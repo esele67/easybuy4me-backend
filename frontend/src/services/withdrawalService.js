@@ -41,10 +41,12 @@ const withdrawalService = {
     return response.data;
   },
 
-  // Member: take over a place. The id comes from getVacancies().
-  async joinAsReplacement(withdrawalId) {
+  // Member: take over a place. The id comes from getVacancies(). The backend
+  // requires the member's explicit acceptance of the group terms.
+  async joinAsReplacement(withdrawalId, termsAccepted) {
     const response = await api.post(
-      `/withdrawals/${withdrawalId}/replacement/join`
+      `/withdrawals/${withdrawalId}/replacement/join`,
+      { terms_accepted: termsAccepted === true }
     );
     return response.data;
   },
