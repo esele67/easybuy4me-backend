@@ -19,7 +19,10 @@ import useMyGroupStanding, {
 } from "../../hooks/useMyGroupStanding";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
-import WelcomeCard from "../../components/member/WelcomeCard";
+import WelcomeCard, {
+  BuyingIllustration,
+  ILLUSTRATION_STYLES,
+} from "../../components/member/WelcomeCard";
 import { PaymentBadge } from "../../components/groups/PaymentStatus";
 import {
   EmptyState,
@@ -36,7 +39,6 @@ import { markBrowseIntroSeen } from "../../utils/onboarding";
 import {
   firstNameOf,
   formatDate,
-  getGreeting,
   money,
   titleCase,
 } from "../../utils/memberFormat";
@@ -73,8 +75,10 @@ const daysText = (days) => {
   return `${days} ${days === 1 ? "day" : "days"} left`;
 };
 
-// Turns an open group from the API into what the cards need. It copes with
-// the product being nested in the group or only known by its id.
+const timeOf = (product) =>
+  new Date(product.createdAt || product.created_at || 0).getTime() || 0;
+
+// Turns an open group from the API into what the cards need.
 function buildGroupCard(group, productById) {
   const productId = group.product_id ?? group.product?.id;
   const product = group.product || productById.get(String(productId)) || {};
@@ -115,11 +119,90 @@ function buildGroupCard(group, productById) {
 function DashboardSkeleton() {
   return (
     <div className="space-y-6">
-      <Skeleton className="h-16 w-4/5" />
-      <Skeleton className="h-11 w-full rounded-xl" />
-      <Skeleton className="h-32 w-full rounded-2xl" />
-      <Skeleton className="h-56 w-full rounded-2xl" />
+      <Skeleton className="h-12 w-full rounded-2xl" />
+      <Skeleton className="h-44 w-full rounded-3xl" />
+      <div className="grid grid-cols-5 gap-3">
+        {Array.from({ length: 10 }, (_, index) => (
+          <Skeleton key={index} className="aspect-square w-full rounded-2xl" />
+        ))}
+      </div>
+      <Skeleton className="h-40 w-full rounded-2xl" />
     </div>
+  );
+}
+
+// The banner under the search bar: soft gradient, headline, button and an
+// animated cart scene.
+function HeroBanner({ onAction }) {
+  return (
+    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blush via-cream to-blush/60 p-5 sm:p-6">
+      <style>{ILLUSTRATION_STYLES}</style>
+
+      <span className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-primary/10" />
+      <span className="pointer-events-none absolute -bottom-16 left-1/3 h-36 w-36 rounded-full bg-primary/5" />
+
+      <div className="relative flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[22px] font-extrabold leading-tight tracking-tight text-text sm:text-[26px]">
+            What will your group buy?
+          </h1>
+          <p className="mt-1.5 text-[13px] leading-5 text-text-muted">
+            Pick a product, join a buying group and pay less together.
+          </p>
+          <button
+            type="button"
+            onClick={onAction}
+            className="mt-4 inline-flex h-10 items-center rounded-full bg-primary-dark px-5 text-sm font-bold text-white transition active:scale-95"
+          >
+            Browse products
+          </button>
+        </div>
+
+        <BuyingIllustration className="w-[8.75rem] shrink-0 sm:w-[11rem]" />
+      </div>
+    </section>
+  );
+}
+
+// Round-cornered tiles like a shop app. Each shows the newest product in that
+// category (for example the latest phone for Electronics).
+function CategoryGrid({ categories }) {
+  if (categories.length === 0) return null;
+
+  return (
+    <section>
+      <SectionHeader title="Categories" to="/member/browse" />
+      <ul className="grid grid-cols-5 gap-x-2 gap-y-4">
+        {categories.map((category) => (
+          <li key={category.name}>
+            <Link
+              to={`/member/browse?category=${encodeURIComponent(category.name)}`}
+              className="group flex flex-col items-center gap-1.5 text-center"
+            >
+              <span
+                className={`flex aspect-square w-full max-w-[3.75rem] items-center justify-center overflow-hidden rounded-2xl bg-[#f7f2ec] transition group-active:scale-90 ${CARD}`}
+              >
+                {category.image ? (
+                  <img
+                    src={category.image}
+                    alt=""
+                    loading="lazy"
+                    className="img-blend h-full w-full object-contain p-1.5"
+                  />
+                ) : (
+                  <span className="text-lg font-extrabold text-primary-dark">
+                    {category.name.charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </span>
+              <span className="w-full truncate text-[11px] font-medium text-text">
+                {category.name}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -228,10 +311,13 @@ function AttentionList({ items }) {
   );
 }
 
+// A purchase the member has joined: product on top, money in the middle,
+// progress underneath.
 function PurchaseCard({ standing }) {
-  const { membership, due, confirmed, pending, state } = standing;
+  const { membership, due, confirmed, pending, submitted, state } = standing;
   const group = membership.group || {};
   const product = group.product || {};
+  const paidPercent = Math.round(percent(submitted, due));
 
   const canViewGroup = ["active", "withdrawing"].includes(membership.status);
   const to = canViewGroup
@@ -241,9 +327,9 @@ function PurchaseCard({ standing }) {
   return (
     <Link
       to={to}
-      className={`flex w-[17.5rem] shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.98] lg:w-auto ${CARD}`}
+      className={`flex w-[17rem] shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.98] lg:w-auto ${CARD}`}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-start gap-3">
         <ProductThumb
           product={{
             name: product.name || group.name,
@@ -255,25 +341,35 @@ function PurchaseCard({ standing }) {
           <p className="truncate text-[15px] font-bold text-text">
             {product.name || group.name || "Product"}
           </p>
-          <p className="truncate text-[13px] text-text-muted">
+          <p className="truncate text-xs text-text-muted">
             {group.name || "Purchasing group"} · {membership.quantity || 0}{" "}
             unit(s)
           </p>
         </div>
+        <PaymentBadge state={state} />
       </div>
 
-      <div className="mt-4">
-        <ProgressBar
-          confirmed={percent(confirmed, due)}
-          pending={percent(pending, due)}
-        />
-        <div className="mt-2 flex items-center justify-between gap-2 text-xs font-semibold text-text-muted">
-          <span className="truncate">
-            {money(confirmed + pending)} of {money(due)}
-          </span>
-          <PaymentBadge state={state} />
+      <div className="mt-4 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-text-muted">Paid</p>
+          <p className="truncate text-xl font-extrabold leading-tight text-text">
+            {money(submitted)}
+          </p>
+        </div>
+        <div className="min-w-0 text-right">
+          <p className="text-[11px] font-medium text-text-muted">Total</p>
+          <p className="truncate text-sm font-bold text-text">{money(due)}</p>
         </div>
       </div>
+
+      <ProgressBar
+        className="mt-2.5"
+        confirmed={percent(confirmed, due)}
+        pending={percent(pending, due)}
+      />
+      <p className="mt-1.5 text-xs font-semibold text-text-muted">
+        {paidPercent}% paid
+      </p>
     </Link>
   );
 }
@@ -290,6 +386,7 @@ function OpenGroupCard({ card }) {
         <ProductPhoto
           src={card.image}
           alt={card.productName}
+          fit="contain"
           className="aspect-[16/10] w-full rounded-none"
         />
         {card.saving > 0 && (
@@ -298,7 +395,7 @@ function OpenGroupCard({ card }) {
           </span>
         )}
         {left && (
-          <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-text">
+          <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#fff] px-2.5 py-1 text-[11px] font-bold text-[#1f1a1a]">
             <Clock size={11} />
             {left}
           </span>
@@ -340,6 +437,7 @@ function OpenGroupCard({ card }) {
   );
 }
 
+// The whole product picture is shown (object-contain), never cropped.
 function PopularCard({ product, stats }) {
   const regular = Number(product.regular_price || 0);
 
@@ -352,7 +450,8 @@ function PopularCard({ product, stats }) {
         <ProductPhoto
           src={product.image_url}
           alt={product.name}
-          className="aspect-[4/3] w-full"
+          fit="contain"
+          className="aspect-[4/3] w-full rounded-none"
         />
         {stats?.saving > 0 && (
           <span className="absolute left-2 top-2 rounded-full bg-green-600 px-2.5 py-1 text-[11px] font-bold text-white">
@@ -403,6 +502,16 @@ function PopularCard({ product, stats }) {
 const carouselClass =
   "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-2 lg:overflow-visible lg:px-0 xl:grid-cols-3 [&::-webkit-scrollbar]:hidden";
 
+// A bigger page of products gives the category tiles something to work with.
+// If the server limits page size, fall back to a smaller page.
+const fetchDashboardProducts = async () => {
+  try {
+    return await memberService.getProducts({ page: 1, limit: 50 });
+  } catch {
+    return memberService.getProducts({ page: 1, limit: 12 });
+  }
+};
+
 export default function MemberDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -430,7 +539,7 @@ export default function MemberDashboard() {
     const [deliveryResult, productResult, groupResult] =
       await Promise.allSettled([
         memberService.getMyDeliveries(),
-        memberService.getProducts({ page: 1, limit: 8 }),
+        fetchDashboardProducts(),
         memberService.getGroups({ status: "open", page: 1, limit: 50 }),
       ]);
 
@@ -580,6 +689,39 @@ export default function MemberDashboard() {
     [products]
   );
 
+  // One tile per category, showing its newest product's picture.
+  const categories = useMemo(() => {
+    const map = new Map();
+
+    products.forEach((product) => {
+      const name = String(product.category || "").trim();
+      if (!name) return;
+
+      const entry = map.get(name) || { name, count: 0, latest: null };
+      entry.count += 1;
+
+      if (product.image_url) {
+        const newer =
+          !entry.latest ||
+          timeOf(product) > timeOf(entry.latest) ||
+          (timeOf(product) === timeOf(entry.latest) &&
+            Number(product.id) > Number(entry.latest.id));
+
+        if (newer) entry.latest = product;
+      }
+
+      map.set(name, entry);
+    });
+
+    return [...map.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+      .map((entry) => ({
+        name: entry.name,
+        image: entry.latest?.image_url || "",
+      }));
+  }, [products]);
+
   // Cheapest open group and biggest saving for each product.
   const productStats = useMemo(() => {
     const map = new Map();
@@ -604,8 +746,7 @@ export default function MemberDashboard() {
   }, [openGroups, productById]);
 
   // Open groups the member has not joined. When the API reports how full a
-  // group is, the fullest come first ("close to completion"); otherwise the
-  // ones closing soonest.
+  // group is, the fullest come first; otherwise the ones closing soonest.
   const groupCards = useMemo(() => {
     const cards = openGroups
       .filter((group) => !byGroupId.has(String(group.id)))
@@ -656,15 +797,6 @@ export default function MemberDashboard() {
 
   return (
     <div className="space-y-6">
-      {!showWelcome && (
-        <div className="lg:hidden">
-          <p className="text-sm text-text-muted">{getGreeting()},</p>
-          <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-text">
-            {firstName}, what will your group buy?
-          </h1>
-        </div>
-      )}
-
       <ErrorBanner
         message={error}
         onRetry={() => {
@@ -677,18 +809,22 @@ export default function MemberDashboard() {
         <div className="min-w-0 space-y-6">
           <Link
             to="/member/browse"
-            className="flex h-12 items-center gap-2.5 rounded-2xl bg-white px-4 text-[15px] text-text-muted transition active:bg-black/5"
+            className={`flex h-12 items-center gap-2.5 rounded-2xl bg-white px-4 text-[15px] text-text-muted transition active:opacity-70 ${CARD}`}
           >
             <Search size={18} />
-            Search laptops, rice, generators…
+            Search products
           </Link>
 
           {showWelcome ? (
             <WelcomeCard name={firstName} onAction={handleBrowse} />
           ) : (
-            owing.length > 0 && (
-              <ContinuePaying standing={owing[0]} more={owing.length - 1} />
-            )
+            <HeroBanner onAction={handleBrowse} />
+          )}
+
+          <CategoryGrid categories={categories} />
+
+          {!showWelcome && owing.length > 0 && (
+            <ContinuePaying standing={owing[0]} more={owing.length - 1} />
           )}
 
           <AttentionList items={attention} />
@@ -732,7 +868,7 @@ export default function MemberDashboard() {
                 linkLabel="Browse"
               />
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
-                {products.map((product) => (
+                {products.slice(0, 8).map((product) => (
                   <PopularCard
                     key={product.id}
                     product={product}

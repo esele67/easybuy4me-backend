@@ -1,7 +1,9 @@
+// pages/member/BrowseProducts.jsx
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   CheckCircle2,
+  ChevronRight,
   Loader2,
   Package,
   Search,
@@ -27,6 +29,7 @@ import {
 import { money } from "../../utils/memberFormat";
 
 const PAGE_SIZE = 12;
+const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 
 const UNITS = [
   "piece",
@@ -60,68 +63,74 @@ const paymentLine = (standing) => {
   }
 };
 
-function ProductCard({ product, standing }) {
+// A horizontal row: the whole product picture on the left, details on the
+// right. Easy to scan and to tap on a phone.
+function ProductRow({ product, standing }) {
   return (
     <Link
       to={`/member/products/${product.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition active:scale-[0.98] lg:hover:-translate-y-0.5 lg:hover:shadow-md"
+      className={`flex items-center gap-3 rounded-2xl bg-white p-3 transition active:scale-[0.99] ${CARD}`}
     >
-      <div className="relative aspect-square overflow-hidden bg-cream">
-        <ProductPhoto
-          src={product.image_url}
-          alt={product.name}
-          className="h-full w-full"
-        />
+      <ProductPhoto
+        src={product.image_url}
+        alt={product.name}
+        name={product.name}
+        fit="contain"
+        size="h-24 w-24"
+        className="rounded-xl"
+      />
 
-        {standing && (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-green-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
-            <CheckCircle2 size={11} />
-            Joined
-          </span>
-        )}
-      </div>
-
-      <div className="flex flex-1 flex-col p-3">
+      <div className="flex min-w-0 flex-1 flex-col">
         {product.category && (
           <p className="truncate text-[10px] font-bold uppercase tracking-wide text-primary">
             {product.category}
           </p>
         )}
 
-        <h3 className="mt-0.5 line-clamp-2 min-h-10 text-[13px] font-semibold leading-5 text-text">
+        <h3 className="line-clamp-2 text-[15px] font-bold leading-5 text-text">
           {product.name}
         </h3>
 
-        <p className="mt-1.5 flex flex-wrap items-baseline gap-x-1">
-          <span className="text-base font-extrabold text-text">
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-1">
+          <span className="text-lg font-extrabold text-text">
             {money(product.regular_price)}
           </span>
-          <span className="text-[11px] text-text-muted">/ {product.unit}</span>
+          <span className="text-xs text-text-muted">/ {product.unit}</span>
         </p>
 
         {standing && (
-          <p
-            className={`mt-1.5 text-[11px] font-semibold leading-snug ${
-              standing.state === "paid"
-                ? "text-green-700"
-                : standing.state === "unpaid"
-                  ? "text-text-muted"
-                  : "text-amber-700"
-            }`}
-          >
-            {paymentLine(standing)}
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-bold text-green-700">
+              <CheckCircle2 size={11} />
+              Joined
+            </span>
+            <span
+              className={`text-[11px] font-semibold leading-snug ${
+                standing.state === "paid"
+                  ? "text-green-700"
+                  : standing.state === "unpaid"
+                    ? "text-text-muted"
+                    : "text-amber-700"
+              }`}
+            >
+              {paymentLine(standing)}
+            </span>
+          </div>
         )}
       </div>
+
+      <ChevronRight size={20} className="shrink-0 text-gray-300" />
     </Link>
   );
 }
 
 function ProductSkeleton() {
   return (
-    <div className="animate-pulse overflow-hidden rounded-2xl border border-line bg-white">
-      <div className="aspect-square bg-black/5" />
-      <div className="space-y-2.5 p-3">
+    <div
+      className={`flex animate-pulse items-center gap-3 rounded-2xl bg-white p-3 ${CARD}`}
+    >
+      <div className="h-24 w-24 shrink-0 rounded-xl bg-black/5" />
+      <div className="flex-1 space-y-2.5">
         <div className="h-3 w-1/3 rounded bg-black/5" />
         <div className="h-4 w-4/5 rounded bg-black/5" />
         <div className="h-5 w-1/2 rounded bg-black/5" />
@@ -133,6 +142,10 @@ function ProductSkeleton() {
 export default function BrowseProducts() {
   const requestId = useRef(0);
   const { byProductId } = useMyGroupStanding();
+  const [searchParams] = useSearchParams();
+
+  // Tapping a category on the dashboard opens this page with ?category=...
+  const urlCategory = searchParams.get("category") || "";
 
   const [products, setProducts] = useState([]);
   const [pagination, setPagination] = useState({
@@ -141,13 +154,38 @@ export default function BrowseProducts() {
     total: 0,
   });
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(urlCategory);
   const [unit, setUnit] = useState("");
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
+
+  useEffect(() => {
+    setCategory(urlCategory);
+  }, [urlCategory]);
+
+  // One wider, unfiltered request so every category chip is available from
+  // the start, even when the page was opened on a single category.
+  useEffect(() => {
+    let active = true;
+
+    memberService
+      .getProducts({ page: 1, limit: 50 })
+      .then((response) => {
+        if (!active) return;
+        const values = (response?.data?.products || [])
+          .map((item) => item.category)
+          .filter(Boolean);
+        setCategories((previous) => [...new Set([...previous, ...values])].sort());
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fetchProducts = useCallback(
     async (page = 1, { append = false } = {}) => {
@@ -243,7 +281,7 @@ export default function BrowseProducts() {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search products"
               aria-label="Search products"
-              className="h-12 w-full rounded-2xl border border-line bg-white pl-11 pr-11 text-base outline-none transition focus:border-primary-dark focus:ring-4 focus:ring-primary/10"
+              className={`h-12 w-full rounded-2xl border border-transparent bg-white pl-11 pr-11 text-base text-text outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:ring-4 focus:ring-primary/10 ${CARD}`}
             />
             {search && (
               <button
@@ -261,7 +299,7 @@ export default function BrowseProducts() {
             type="button"
             onClick={() => setFilterOpen(true)}
             aria-label="Open filters"
-            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-line bg-white text-text transition active:scale-95"
+            className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-text transition active:scale-95 ${CARD}`}
           >
             <SlidersHorizontal size={19} />
             {unit && (
@@ -319,14 +357,11 @@ export default function BrowseProducts() {
           </div>
         </div>
 
-        <ErrorBanner
-          message={error}
-          onRetry={() => fetchProducts(1)}
-        />
+        <ErrorBanner message={error} onRetry={() => fetchProducts(1)} />
 
         {loading && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {Array.from({ length: 8 }, (_, index) => (
+          <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+            {Array.from({ length: 6 }, (_, index) => (
               <ProductSkeleton key={index} />
             ))}
           </div>
@@ -334,9 +369,9 @@ export default function BrowseProducts() {
 
         {!loading && products.length > 0 && (
           <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
               {products.map((product) => (
-                <ProductCard
+                <ProductRow
                   key={product.id}
                   product={product}
                   standing={byProductId.get(String(product.id)) || null}

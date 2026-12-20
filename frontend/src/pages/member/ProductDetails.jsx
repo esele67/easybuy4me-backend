@@ -1,3 +1,4 @@
+// pages/member/ProductDetails.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -7,7 +8,6 @@ import {
   Clock,
   Loader2,
   Package,
-  Tag,
   Target,
   UserRound,
   Users,
@@ -23,7 +23,6 @@ import { PaymentBadge } from "../../components/groups/PaymentStatus";
 import ReplacementVacancies from "../../components/groups/ReplacementVacancies";
 import useMyGroupStanding from "../../hooks/useMyGroupStanding";
 import {
-  Card,
   EmptyState,
   ErrorBanner,
   Pill,
@@ -38,6 +37,8 @@ import {
   secondaryButtonClass,
 } from "../../components/member/controls";
 import { formatDate, money } from "../../utils/memberFormat";
+
+const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 
 const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
@@ -54,20 +55,37 @@ const savingOf = (group, product) => {
 const percent = (value, total) =>
   total > 0 ? Math.min(100, (value / total) * 100) : 0;
 
+// The whole product picture, sitting straight on the page (no card).
 function HeroImage({ product }) {
   const [failed, setFailed] = useState("");
   const image = product.image_url;
 
-  return image && image !== failed ? (
-    <img
-      src={image}
-      alt={product.name}
-      onError={() => setFailed(image)}
-      className="h-full w-full object-contain p-4 sm:p-6"
-    />
-  ) : (
-    <div className="flex h-full w-full items-center justify-center bg-blush text-primary">
-      <Package size={72} strokeWidth={1.3} />
+  return (
+    <div className="hero-img mx-auto flex aspect-square w-full max-w-sm items-center justify-center">
+      {image && image !== failed ? (
+        <img
+          src={image}
+          alt={product.name}
+          onError={() => setFailed(image)}
+          className="img-blend h-full w-full object-contain p-3"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center rounded-3xl bg-blush text-primary">
+          <Package size={72} strokeWidth={1.3} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A label on the left, its value on the right, a thin line between rows.
+function DetailRow({ label, value }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-3">
+      <dt className="text-sm text-text-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-right text-sm font-bold text-text">
+        {value || "Not specified"}
+      </dd>
     </div>
   );
 }
@@ -91,8 +109,9 @@ function Fact({ icon: Icon, label, value }) {
 function DetailsSkeleton() {
   return (
     <div className="space-y-5">
-      <Skeleton className="aspect-square w-full rounded-3xl md:aspect-[2/1]" />
-      <Skeleton className="h-10 w-3/4" />
+      <Skeleton className="mx-auto aspect-square w-full max-w-sm rounded-3xl" />
+      <Skeleton className="h-8 w-3/4" />
+      <Skeleton className="h-10 w-1/2" />
       <Skeleton className="h-24 w-full rounded-2xl" />
       <Skeleton className="h-72 w-full rounded-2xl" />
     </div>
@@ -143,6 +162,7 @@ function JoinedPanel({ standing, product }) {
   );
 }
 
+// Purchasing groups stay in cards.
 function GroupCard({
   group,
   product,
@@ -157,8 +177,8 @@ function GroupCard({
 
   return (
     <article
-      className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm sm:p-5 ${
-        standing ? "border-green-300" : "border-line"
+      className={`min-w-0 rounded-2xl bg-white p-4 sm:p-5 ${CARD} ${
+        standing ? "ring-2 ring-green-400/60" : ""
       }`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -173,11 +193,7 @@ function GroupCard({
         </div>
 
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          {standing && (
-            <Pill tone="green" icon={CheckCircle2}>
-              Joined
-            </Pill>
-          )}
+          {standing && <Pill tone="green">Joined</Pill>}
           <StatusPill status={group.status || "open"} />
         </div>
       </div>
@@ -201,7 +217,7 @@ function GroupCard({
           )}
         </div>
         {saving > 0 && (
-          <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-extrabold text-primary-dark">
+          <span className="shrink-0 rounded-full bg-[#fff] px-3 py-1 text-xs font-extrabold text-[#6d0203]">
             Save {saving}%
           </span>
         )}
@@ -485,25 +501,22 @@ export default function ProductDetails() {
       {backLink}
 
       <div className="space-y-6">
-        <section className="overflow-hidden rounded-3xl border border-line bg-white shadow-sm md:grid md:grid-cols-2">
-          <div className="aspect-square bg-white md:aspect-auto md:min-h-[24rem]">
-            <HeroImage product={product} />
-          </div>
+        {/* Picture and details sit straight on the page, no card around them */}
+        <section className="md:grid md:grid-cols-2 md:items-center md:gap-10">
+          <HeroImage product={product} />
 
-          <div className="p-5 sm:p-6 md:flex md:flex-col md:justify-center">
+          <div className="mt-5 md:mt-0">
             <Pill tone="brand" className="w-fit">
               {product.category || "Product"}
             </Pill>
 
-            <h1 className="mt-3 break-words text-2xl font-extrabold leading-tight text-text sm:text-3xl">
+            <h1 className="mt-3 break-words text-2xl font-extrabold leading-tight tracking-tight text-text sm:text-3xl">
               {product.name}
             </h1>
 
             {productStanding && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Pill tone="green" icon={CheckCircle2}>
-                  Joined
-                </Pill>
+                <Pill tone="green">Joined</Pill>
                 <PaymentBadge state={productStanding.state} />
                 <span className="text-xs font-semibold text-text-muted">
                   Paid {money(productStanding.submitted)} of{" "}
@@ -518,24 +531,24 @@ export default function ProductDetails() {
                   <p className="text-xs font-semibold text-text-muted">
                     Group price from
                   </p>
-                  <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
-                    <p className="text-3xl font-extrabold text-primary-dark">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="text-[30px] font-extrabold leading-none text-text">
                       {money(lowestPrice)}
-                    </p>
-                    <p className="text-sm text-text-muted line-through">
-                      {money(product.regular_price)}
                     </p>
                     {bestSaving > 0 && (
                       <Pill tone="green">Save up to {bestSaving}%</Pill>
                     )}
                   </div>
+                  <p className="mt-1.5 text-sm text-text-muted line-through">
+                    {money(product.regular_price)}
+                  </p>
                 </>
               ) : (
                 <>
                   <p className="text-xs font-semibold text-text-muted">
                     Regular price
                   </p>
-                  <p className="mt-1 text-3xl font-extrabold text-primary-dark">
+                  <p className="mt-1 text-[30px] font-extrabold leading-none text-text">
                     {money(product.regular_price)}
                   </p>
                 </>
@@ -546,30 +559,41 @@ export default function ProductDetails() {
             </div>
 
             {product.description && (
-              <p className="mt-4 whitespace-pre-line text-sm leading-7 text-text-muted">
-                {product.description}
-              </p>
+              <>
+                <h2 className="mt-6 text-base font-extrabold text-text">
+                  Description
+                </h2>
+                <p className="mt-2 whitespace-pre-line text-sm leading-6 text-text-muted">
+                  {product.description}
+                </p>
+              </>
             )}
 
-            <div className="mt-5 grid grid-cols-2 gap-4">
-              <Fact icon={Package} label="Sold per" value={product.unit} />
-              <Fact icon={Tag} label="SKU" value={product.sku} />
-            </div>
-
-            <button
-              type="button"
-              onClick={scrollToGroups}
-              className={`mt-6 w-full ${primaryButtonClass}`}
-            >
-              <Users size={18} />
-              {groups.length > 0
-                ? `View ${groups.length} open ${
-                    groups.length === 1 ? "group" : "groups"
-                  }`
-                : "View groups"}
-            </button>
+            <h2 className="mt-6 text-base font-extrabold text-text">
+              Product details
+            </h2>
+            <dl className="mt-1 divide-y divide-line">
+              <DetailRow label="Sold per" value={product.unit} />
+              <DetailRow label="SKU" value={product.sku} />
+            </dl>
           </div>
         </section>
+
+        {/* Floats just above the bottom tabs on phones */}
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 lg:static">
+          <button
+            type="button"
+            onClick={scrollToGroups}
+            className={`w-full shadow-lg shadow-primary-dark/25 lg:shadow-none ${primaryButtonClass}`}
+          >
+            <Users size={18} />
+            {groups.length > 0
+              ? `View ${groups.length} open ${
+                  groups.length === 1 ? "group" : "groups"
+                }`
+              : "View groups"}
+          </button>
+        </div>
 
         <section ref={groupsRef} className="scroll-mt-24 lg:scroll-mt-28">
           <SectionHeader

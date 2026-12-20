@@ -1,7 +1,9 @@
+
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Pencil } from "lucide-react";
 
 import AccountNav from "../../components/member/AccountNav";
+import AppearanceCard from "../../components/member/AppearanceCard";
 import Modal from "../../components/ui/Modal";
 import {
   Card,
@@ -150,7 +152,9 @@ export default function MemberProfile() {
             {security && (
               <div className="mt-2">
                 <Pill tone={security.email_verified ? "green" : "amber"}>
-                  {security.email_verified ? "Email verified" : "Email not verified"}
+                  {security.email_verified
+                    ? "Email verified"
+                    : "Email not verified"}
                 </Pill>
               </div>
             )}
@@ -206,6 +210,9 @@ export default function MemberProfile() {
             edited here.
           </p>
         </section>
+
+        {/* Appearance settings */}
+        <AppearanceCard />
       </div>
 
       <Modal
