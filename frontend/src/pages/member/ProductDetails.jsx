@@ -40,13 +40,6 @@ import { formatDate, money } from "../../utils/memberFormat";
 
 const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 
-// Look of the hero stage. Tweak these to change the glow and pedestal.
-const STAGE_GLOW =
-  "radial-gradient(circle at 50% 44%, rgba(255,255,255,0.95) 0%, rgba(255,205,205,0.6) 34%, rgba(255,40,40,0.22) 58%, rgba(255,40,40,0) 74%)";
-const RING_COLOR = "rgba(255, 60, 60, 0.85)";
-const RING_GLOW =
-  "0 0 18px rgba(255, 40, 40, 0.65), inset 0 0 14px rgba(255, 40, 40, 0.45)";
-
 const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
 
@@ -62,14 +55,170 @@ const savingOf = (group, product) => {
 const percent = (value, total) =>
   total > 0 ? Math.min(100, (value / total) * 100) : 0;
 
-// The product picture on its own glowing stage: no card, no white box.
-// The image's light background is blended away over the glow, its edges
-// fade out, and it floats and tilts gently above a pedestal ring.
+// ---------------------------------------------------------------------------
+// Background removal
+// Turns the white / near-white background around a product photo transparent,
+// so the real image stands on the page without a box. Only background that is
+// connected to the image edges is removed, so white parts inside the product
+// are kept. Results are cached per image URL.
+// ---------------------------------------------------------------------------
+const cutoutCache = new Map();
+
+function removeLightBackground(src) {
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+
+    img.onerror = () => reject(new Error("Image could not be loaded."));
+
+    img.onload = () => {
+      try {
+        const scale = Math.min(
+          1,
+          900 / Math.max(img.naturalWidth, img.naturalHeight)
+        );
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const px = imageData.data;
+
+        // Already has a transparent background, nothing to remove.
+        if (px[3] < 250) {
+          resolve(src);
+          return;
+        }
+
+        const isLight = (pixel) => {
+          const o = pixel * 4;
+          const r = px[o];
+          const g = px[o + 1];
+          const b = px[o + 2];
+          const min = Math.min(r, g, b);
+          const max = Math.max(r, g, b);
+          return px[o + 3] > 200 && min >= 228 && max - min <= 24;
+        };
+
+        const removed = new Uint8Array(w * h);
+        const stack = [];
+
+        const seed = (pixel) => {
+          if (!removed[pixel] && isLight(pixel)) {
+            removed[pixel] = 1;
+            stack.push(pixel);
+          }
+        };
+
+        for (let x = 0; x < w; x += 1) {
+          seed(x);
+          seed((h - 1) * w + x);
+        }
+        for (let y = 0; y < h; y += 1) {
+          seed(y * w);
+          seed(y * w + (w - 1));
+        }
+
+        // Flood fill inwards from the edges through light pixels.
+        while (stack.length) {
+          const pixel = stack.pop();
+          const x = pixel % w;
+          const y = (pixel - x) / w;
+
+          if (x > 0) seed(pixel - 1);
+          if (x < w - 1) seed(pixel + 1);
+          if (y > 0) seed(pixel - w);
+          if (y < h - 1) seed(pixel + w);
+        }
+
+        if (!removed.some(Boolean)) {
+          resolve(src);
+          return;
+        }
+
+        for (let pixel = 0; pixel < w * h; pixel += 1) {
+          const o = pixel * 4;
+
+          if (removed[pixel]) {
+            px[o + 3] = 0;
+            continue;
+          }
+
+          // Soften the outline so no white halo is left around the product.
+          const x = pixel % w;
+          const y = (pixel - x) / w;
+          const touchesRemoved =
+            (x > 0 && removed[pixel - 1]) ||
+            (x < w - 1 && removed[pixel + 1]) ||
+            (y > 0 && removed[pixel - w]) ||
+            (y < h - 1 && removed[pixel + w]);
+
+          if (touchesRemoved) {
+            const lightness = Math.min(px[o], px[o + 1], px[o + 2]);
+            if (lightness > 200) {
+              const alpha = Math.max(0, Math.min(1, (235 - lightness) / 35));
+              px[o + 3] = Math.round(alpha * 255);
+            }
+          }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        resolve(canvas.toDataURL("image/png"));
+      } catch (err) {
+        // Most often the image host does not allow reading the pixels (CORS).
+        reject(err);
+      }
+    };
+
+    img.src = src;
+  });
+}
+
+// The product picture standing on its own: no card, no white box, no effects
+// on the image itself. It floats gently and tilts slightly when touched.
 function HeroImage({ product }) {
-  const [failed, setFailed] = useState("");
-  const stageRef = useRef(null);
   const image = product.image_url;
-  const showImage = image && image !== failed;
+  const stageRef = useRef(null);
+  const [brokenSrc, setBrokenSrc] = useState("");
+  const [cutout, setCutout] = useState(() => cutoutCache.get(image) || "");
+  const [status, setStatus] = useState(() =>
+    cutoutCache.has(image) ? "ready" : "working"
+  );
+
+  useEffect(() => {
+    if (!image) return undefined;
+
+    if (cutoutCache.has(image)) {
+      setCutout(cutoutCache.get(image));
+      setStatus("ready");
+      return undefined;
+    }
+
+    let cancelled = false;
+    setStatus("working");
+    setCutout("");
+
+    removeLightBackground(image)
+      .then((result) => {
+        if (cancelled) return;
+        cutoutCache.set(image, result);
+        setCutout(result);
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setStatus("failed");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [image]);
 
   const handleMove = (event) => {
     const stage = stageRef.current;
@@ -91,14 +240,28 @@ function HeroImage({ product }) {
     stage.style.setProperty("--ty", "0deg");
   };
 
+  const hasImage = image && image !== brokenSrc;
+
+  if (!hasImage) {
+    return (
+      <div className="mx-auto flex aspect-square w-full max-w-sm items-center justify-center">
+        <div className="flex h-full w-full items-center justify-center rounded-3xl bg-blush text-primary">
+          <Package size={72} strokeWidth={1.3} />
+        </div>
+      </div>
+    );
+  }
+
+  const ready = status === "ready";
+  const failed = status === "failed";
+
   return (
     <div
       ref={stageRef}
       onPointerMove={handleMove}
       onPointerLeave={handleLeave}
       onPointerUp={handleLeave}
-      className="hero-img relative mx-auto aspect-square w-full max-w-sm touch-pan-y select-none"
-      style={{ background: showImage ? STAGE_GLOW : undefined }}
+      className="mx-auto aspect-square w-full max-w-sm touch-pan-y select-none"
     >
       <style>{`
         @keyframes pd-float {
@@ -106,7 +269,7 @@ function HeroImage({ product }) {
             transform: perspective(900px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) translateY(0);
           }
           50% {
-            transform: perspective(900px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) translateY(-9px);
+            transform: perspective(900px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) translateY(-8px);
           }
         }
         .pd-float {
@@ -117,44 +280,20 @@ function HeroImage({ product }) {
         }
       `}</style>
 
-      {showImage ? (
-        <>
-          {/* Pedestal: two glowing rings and a soft shadow under the product */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-[2%] left-1/2 h-[12%] w-[86%] -translate-x-1/2 rounded-[50%] bg-black/60 blur-xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-[4%] left-1/2 h-[11%] w-[80%] -translate-x-1/2 rounded-[50%] border-2"
-            style={{ borderColor: RING_COLOR, boxShadow: RING_GLOW }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-[6%] left-1/2 h-[7%] w-[60%] -translate-x-1/2 rounded-[50%] border"
-            style={{ borderColor: RING_COLOR, opacity: 0.55 }}
-          />
-
-          <img
-            src={image}
-            alt={product.name}
-            draggable={false}
-            onError={() => setFailed(image)}
-            className="pd-float absolute inset-x-0 top-0 h-[90%] w-full object-contain p-3"
-            style={{
-              mixBlendMode: "multiply",
-              WebkitMaskImage:
-                "radial-gradient(ellipse closest-side at 50% 50%, #000 80%, transparent 100%)",
-              maskImage:
-                "radial-gradient(ellipse closest-side at 50% 50%, #000 80%, transparent 100%)",
-            }}
-          />
-        </>
-      ) : (
-        <div className="flex h-full w-full items-center justify-center rounded-3xl bg-blush text-primary">
-          <Package size={72} strokeWidth={1.3} />
-        </div>
-      )}
+      <img
+        src={ready ? cutout : image}
+        alt={product.name}
+        draggable={false}
+        onError={() => setBrokenSrc(image)}
+        className={`pd-float h-full w-full object-contain p-3 transition-opacity duration-300 ${
+          ready || failed ? "opacity-100" : "opacity-0"
+        } ${failed ? "rounded-3xl" : ""}`}
+        style={
+          ready
+            ? { filter: "drop-shadow(0 16px 18px rgba(0,0,0,0.4))" }
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -600,12 +739,12 @@ export default function ProductDetails() {
           <HeroImage product={product} />
 
           {/* On phones this layers up over the bottom of the product image */}
-          <div className="relative z-10 -mt-12 md:mt-0">
+          <div className="relative z-10 -mt-10 md:mt-0">
             <Pill tone="brand" className="w-fit">
               {product.category || "Product"}
             </Pill>
 
-            <h1 className="mt-3 break-words text-2xl font-extrabold leading-tight tracking-tight text-text drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:text-3xl">
+            <h1 className="mt-3 break-words text-2xl font-extrabold leading-tight tracking-tight text-text sm:text-3xl">
               {product.name}
             </h1>
 
