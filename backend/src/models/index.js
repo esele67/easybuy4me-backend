@@ -449,7 +449,7 @@ export const Contribution = sequelize.define("Contribution", {
     allowNull: false
   },
   method: {
-    type: DataTypes.ENUM("bank_transfer", "cash", "pos", "other"),
+    type: DataTypes.ENUM("bank_transfer", "cash", "pos", "other", "paystack"),
     allowNull: false
   },
   reference: {
@@ -475,7 +475,7 @@ export const Contribution = sequelize.define("Contribution", {
     allowNull: true
   },
   status: {
-    type: DataTypes.ENUM("pending", "confirmed", "rejected"),
+    type: DataTypes.ENUM("pending", "confirmed", "rejected", "failed", "abandoned"),
     allowNull: false,
     defaultValue: "pending"
   },
@@ -501,6 +501,50 @@ export const Contribution = sequelize.define("Contribution", {
   },
   delivery_adjustment_id: {
     type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  // Paystack
+  paystack_reference: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+    unique: true
+  },
+  paystack_transaction_id: {
+    type: DataTypes.STRING(40),
+    allowNull: true
+  },
+  paystack_authorization_url: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
+  paystack_channel: {
+    type: DataTypes.STRING(30),
+    allowNull: true
+  },
+  gateway_response: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
+  paid_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  expires_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  // Receipt
+  receipt_number: {
+    type: DataTypes.STRING(40),
+    allowNull: true,
+    unique: true
+  },
+  receipt_generated_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  receipt_error: {
+    type: DataTypes.STRING(255),
     allowNull: true
   }
 }, {

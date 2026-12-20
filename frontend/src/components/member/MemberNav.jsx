@@ -38,7 +38,7 @@ export function BottomNav({ unread = 0 }) {
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }
                 }}
-                className={`flex h-full select-none flex-col items-center justify-center gap-[3px] transition-opacity [-webkit-tap-highlight-color:transparent] active:opacity-50 ${
+                className={`flex h-full select-none flex-col items-center justify-center gap-[3px] transition-opacity outline-none focus-visible:bg-black/5 [-webkit-tap-highlight-color:transparent] active:opacity-50 ${
                   active ? "text-primary-dark" : "text-gray-400"
                 }`}
               >

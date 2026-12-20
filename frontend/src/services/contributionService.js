@@ -1,4 +1,3 @@
-
 import api from "./api";
 
 const contributionService = {
@@ -12,6 +11,15 @@ const contributionService = {
     return response.data;
   },
 
+  // Paystack payments in one status (failed, abandoned, ...).
+  getPaystackTransactions: async (params = {}) => {
+    const response = await api.get("/contributions/paystack-transactions", {
+      params,
+    });
+    return response.data;
+  },
+
+  // Only for HISTORICAL manual payments. The backend refuses Paystack payments.
   verifyContribution: async (id) => {
     const response = await api.patch(`/contributions/${id}/verify`);
     return response.data;

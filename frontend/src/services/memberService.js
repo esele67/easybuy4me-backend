@@ -58,12 +58,51 @@ const memberService = {
     return response.data;
   },
 
-  submitContribution: async (membershipId, contributionData) => {
+  // Paystack is the only way to pay. This only STARTS a payment: nothing is
+  // confirmed until the backend has verified the transaction with Paystack.
+  initiatePaystackPayment: async (membershipId, paymentData) => {
     const response = await api.post(
-      `/contributions/memberships/${membershipId}`,
-      contributionData
+      `/contributions/memberships/${membershipId}/paystack`,
+      paymentData
     );
-    standingCache.clear();
+    return response.data;
+  },
+
+  // Asks the backend to check the payment with Paystack and report its state.
+  getPaystackStatus: async (reference) => {
+    const response = await api.get(
+      `/contributions/paystack/status/${encodeURIComponent(reference)}`
+    );
+
+    if (response.data?.data?.status === "confirmed") {
+      standingCache.clear();
+    }
+
+    return response.data;
+  },
+
+  cancelPaystackPayment: async (contributionId) => {
+    const response = await api.post(
+      `/contributions/${contributionId}/cancel-payment`
+    );
+
+    if (response.data?.data?.status === "confirmed") {
+      standingCache.clear();
+    }
+
+    return response.data;
+  },
+
+  getReceipt: async (contributionId) => {
+    const response = await api.get(`/contributions/${contributionId}/receipt`);
+    return response.data;
+  },
+
+  downloadReceiptPdf: async (contributionId) => {
+    const response = await api.get(
+      `/contributions/${contributionId}/receipt/pdf`,
+      { responseType: "blob" }
+    );
     return response.data;
   },
 

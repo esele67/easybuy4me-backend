@@ -22,9 +22,38 @@ import useProductLookup from "../../hooks/useProductLookup";
 const PAGE_SIZE = 20;
 
 const TABS = [
-  { key: "pending", label: "Pending Payments", icon: Clock },
-  { key: "approved", label: "Approved Payments", icon: CheckCircle2 },
+  { key: "pending", label: "Pending", icon: Clock },
+  { key: "confirmed", label: "Confirmed", icon: CheckCircle2 },
+  { key: "failed", label: "Failed", icon: XCircle },
+  { key: "abandoned", label: "Abandoned", icon: X },
 ];
+
+const TAB_COPY = {
+  pending: {
+    label: "Pending Payments",
+    description: "Awaiting Paystack confirmation (or manual review for old payments)",
+    empty: "No pending payments",
+    emptyHint: "Every payment has been settled.",
+  },
+  confirmed: {
+    label: "Confirmed Payments",
+    description: "Verified payments counted as contributions",
+    empty: "No confirmed payments yet",
+    emptyHint: "Payments appear here once Paystack confirms them.",
+  },
+  failed: {
+    label: "Failed Payments",
+    description: "Paystack reported these as unsuccessful",
+    empty: "No failed payments",
+    emptyHint: "Failed Paystack payments will appear here.",
+  },
+  abandoned: {
+    label: "Abandoned Payments",
+    description: "Started but never completed, or cancelled",
+    empty: "No abandoned payments",
+    emptyHint: "Abandoned and expired checkouts will appear here.",
+  },
+};
 
 const formatPrice = (amount) =>
   `₦${Number(amount || 0).toLocaleString("en-NG", {
@@ -44,10 +73,32 @@ const formatDate = (value) => {
   });
 };
 
+const formatDateTime = (value) => {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleString("en-NG", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Africa/Lagos",
+  });
+};
+
 const getErrorMessage = (error) =>
   error.response?.data?.message ||
   error.message ||
   "Something went wrong. Please try again.";
+
+const isPaystack = (item) => item?.method === "paystack";
+
+// Only HISTORICAL manual payments can be approved or rejected by an admin.
+const canReview = (item) => item?.status === "pending" && !isPaystack(item);
+
+const methodLabel = (item) =>
+  isPaystack(item)
+    ? "Paystack"
+    : String(item?.method || "—").replace(/_/g, " ");
 
 const mutedCell =
   "text-text-muted transition-colors group-hover/row:text-white/80";
@@ -57,6 +108,8 @@ function StatusBadge({ status }) {
     pending: "bg-amber-100 text-amber-700",
     confirmed: "bg-green-100 text-green-700",
     rejected: "bg-red-100 text-red-700",
+    failed: "bg-red-100 text-red-700",
+    abandoned: "bg-stone-200 text-stone-700",
   };
 
   return (
@@ -149,11 +202,18 @@ export default function Contributions() {
 
     try {
       const params = { page: pagination.page, limit: pagination.limit };
+      let response;
 
-      const response =
-        activeTab === "approved"
-          ? await contributionService.getApprovedContributions(params)
-          : await contributionService.getPendingContributions(params);
+      if (activeTab === "confirmed") {
+        response = await contributionService.getApprovedContributions(params);
+      } else if (activeTab === "pending") {
+        response = await contributionService.getPendingContributions(params);
+      } else {
+        response = await contributionService.getPaystackTransactions({
+          ...params,
+          status: activeTab,
+        });
+      }
 
       if (requestId !== latestRequest.current) return;
 
@@ -205,6 +265,8 @@ export default function Contributions() {
       group.name,
       productOf(item).name,
       item.reference,
+      item.paystack_reference,
+      item.receipt_number,
       submitter.full_name,
       item.method,
     ]
@@ -215,6 +277,7 @@ export default function Contributions() {
     return searchText.includes(search.trim().toLowerCase());
   });
 
+  const copy = TAB_COPY[activeTab];
   const totalPayments = pagination.total;
 
   const displayedAmount = contributions.reduce(
@@ -338,18 +401,29 @@ export default function Contributions() {
     },
     {
       key: "method",
-      label: "Payment method",
-      render: (item) => (
-        <span className={`capitalize ${mutedCell}`}>
-          {String(item.method || "—").replace(/_/g, " ")}
-        </span>
-      ),
+      label: "Method / reference",
+      render: (item) => {
+        const reference = item.paystack_reference || item.reference;
+
+        return (
+          <div className="text-left">
+            <p className={`capitalize ${mutedCell}`}>{methodLabel(item)}</p>
+            {reference && (
+              <p className={`mt-0.5 max-w-[11rem] truncate text-xs ${mutedCell}`}>
+                {reference}
+              </p>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "date",
-      label: "Payment date",
+      label: "Date",
       render: (item) => (
-        <span className={mutedCell}>{formatDate(item.payment_date)}</span>
+        <span className={mutedCell}>
+          {formatDate(item.paid_at || item.payment_date)}
+        </span>
       ),
     },
     {
@@ -377,7 +451,7 @@ export default function Contributions() {
             <Eye size={18} />
           </button>
 
-          {item.status === "pending" && (
+          {canReview(item) && (
             <>
               <button
                 type="button"
@@ -418,20 +492,15 @@ export default function Contributions() {
       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blush text-primary">
         <CheckCircle2 size={26} />
       </span>
-      <p className="font-bold text-text">
-        {activeTab === "pending"
-          ? "No pending payments"
-          : "No approved payments yet"}
-      </p>
+      <p className="font-bold text-text">{copy.empty}</p>
       <p className="max-w-sm text-sm text-text-muted">
-        {search
-          ? "Try another search term."
-          : activeTab === "pending"
-            ? "All submitted payments have been reviewed."
-            : "Payments approved by the admin will appear here."}
+        {search ? "Try another search term." : copy.emptyHint}
       </p>
     </div>
   );
+
+  const viewing = viewingContribution;
+  const viewingPaystack = isPaystack(viewing);
 
   return (
     <div className="space-y-6">
@@ -440,22 +509,17 @@ export default function Contributions() {
           Contributions
         </h1>
         <p className="mt-1 text-sm text-text-muted">
-          Review and verify payments submitted by group members.
+          Payments are made through Paystack and confirmed automatically once
+          Paystack reports the money received.
         </p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <StatCard
-          label={
-            activeTab === "pending" ? "Pending Payments" : "Approved Payments"
-          }
+          label={copy.label}
           value={loading ? "..." : totalPayments}
-          description={
-            activeTab === "pending"
-              ? "Awaiting admin verification"
-              : "Successfully verified payments"
-          }
-          icon={activeTab === "pending" ? Clock : CheckCircle2}
+          description={copy.description}
+          icon={TABS.find((tab) => tab.key === activeTab)?.icon || Clock}
         />
 
         <StatCard
@@ -467,7 +531,6 @@ export default function Contributions() {
       </div>
 
       <section className="space-y-5 rounded-2xl border border-line bg-cream p-4 shadow-sm sm:p-6">
-        {/* Payment tabs */}
         <div className="flex flex-wrap gap-2 border-b border-line pb-4">
           {TABS.map(({ key, label, icon: Icon }) => (
             <button
@@ -496,7 +559,7 @@ export default function Contributions() {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by member, product, group, reference or method..."
+            placeholder="Search by member, product, group, Paystack reference or receipt..."
             className="w-full rounded-xl border border-line bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-primary"
           />
         </div>
@@ -545,7 +608,7 @@ export default function Contributions() {
       </section>
 
       {/* Payment details modal */}
-      {viewingContribution && (
+      {viewing && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-5"
           onMouseDown={(event) => {
@@ -557,17 +620,13 @@ export default function Contributions() {
           <div className="my-auto w-full max-w-2xl animate-fade-up overflow-hidden rounded-3xl border border-line bg-cream shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
               <div className="flex min-w-0 items-center gap-3">
-                <ProductThumb
-                  product={productOf(viewingContribution)}
-                  size="h-12 w-12"
-                />
+                <ProductThumb product={productOf(viewing)} size="h-12 w-12" />
                 <div className="min-w-0">
                   <h2 className="text-lg font-extrabold text-text">
                     Payment details
                   </h2>
                   <p className="mt-0.5 truncate text-xs text-text-muted">
-                    Contribution #{viewingContribution.id} ·{" "}
-                    {productOf(viewingContribution).name}
+                    Contribution #{viewing.id} · {productOf(viewing).name}
                   </p>
                 </div>
               </div>
@@ -586,74 +645,114 @@ export default function Contributions() {
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4">
                 <div>
                   <p className="text-sm font-semibold text-text-muted">
-                    Submitted amount
+                    Amount
                   </p>
                   <p className="mt-1 text-2xl font-extrabold text-primary-dark">
-                    {formatPrice(viewingContribution.amount)}
+                    {formatPrice(viewing.amount)}
                   </p>
                 </div>
 
-                <StatusBadge status={viewingContribution.status} />
+                <StatusBadge status={viewing.status} />
               </div>
 
               <div className="flex items-center gap-4 rounded-2xl border border-line bg-white p-4">
-                <ProductThumb
-                  product={productOf(viewingContribution)}
-                  size="h-16 w-16"
-                />
+                <ProductThumb product={productOf(viewing)} size="h-16 w-16" />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
                     Product
                   </p>
                   <p className="mt-1 break-words text-sm font-bold text-text">
-                    {productOf(viewingContribution).name}
+                    {productOf(viewing).name}
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <DetailItem label="Member">
-                  {viewingContribution.groupMember?.full_name}
+                  {viewing.groupMember?.full_name}
                 </DetailItem>
-                <DetailItem label="Phone">
-                  {viewingContribution.groupMember?.phone}
-                </DetailItem>
+                <DetailItem label="Phone">{viewing.groupMember?.phone}</DetailItem>
                 <DetailItem label="Purchasing group">
-                  {viewingContribution.groupMember?.group?.name}
+                  {viewing.groupMember?.group?.name}
                 </DetailItem>
                 <DetailItem label="Payment method">
-                  <span className="capitalize">
-                    {String(viewingContribution.method || "—").replace(
-                      /_/g,
-                      " "
-                    )}
-                  </span>
+                  <span className="capitalize">{methodLabel(viewing)}</span>
                 </DetailItem>
-                <DetailItem label="Payment reference">
-                  {viewingContribution.reference}
-                </DetailItem>
-                <DetailItem label="Payment date">
-                  {formatDate(viewingContribution.payment_date)}
-                </DetailItem>
+
+                {viewingPaystack ? (
+                  <>
+                    <DetailItem label="Paystack reference">
+                      {viewing.paystack_reference}
+                    </DetailItem>
+                    <DetailItem label="Paystack transaction ID">
+                      {viewing.paystack_transaction_id}
+                    </DetailItem>
+                    <DetailItem label="Channel">
+                      <span className="capitalize">{viewing.paystack_channel}</span>
+                    </DetailItem>
+                    <DetailItem label="Paid at">
+                      {viewing.paid_at ? formatDateTime(viewing.paid_at) : null}
+                    </DetailItem>
+                    <DetailItem label="Started">
+                      {formatDateTime(viewing.createdAt)}
+                    </DetailItem>
+                    <DetailItem label="Checkout expires">
+                      {viewing.status === "pending"
+                        ? formatDateTime(viewing.expires_at)
+                        : null}
+                    </DetailItem>
+                    <DetailItem label="Paystack response">
+                      {viewing.gateway_response}
+                    </DetailItem>
+                    <DetailItem label="Receipt number">
+                      {viewing.receipt_number}
+                    </DetailItem>
+                  </>
+                ) : (
+                  <>
+                    <DetailItem label="Payment reference">
+                      {viewing.reference}
+                    </DetailItem>
+                    <DetailItem label="Payment date">
+                      {formatDate(viewing.payment_date)}
+                    </DetailItem>
+                  </>
+                )}
+
                 <DetailItem label="Units">
-                  {viewingContribution.groupMember?.quantity}
+                  {viewing.groupMember?.quantity}
                 </DetailItem>
                 <DetailItem label="Member's total amount due">
-                  {formatPrice(viewingContribution.groupMember?.amount_due)}
+                  {formatPrice(viewing.groupMember?.amount_due)}
                 </DetailItem>
               </div>
 
-              <div className="border-t border-line pt-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-                  Payment notes
-                </p>
-                <p className="mt-1 whitespace-pre-line text-sm text-text">
-                  {viewingContribution.notes || "No additional notes."}
-                </p>
-              </div>
+              {viewing.rejection_reason && (
+                <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+                  {viewing.rejection_reason}
+                </div>
+              )}
+
+              {!viewingPaystack && (
+                <div className="border-t border-line pt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                    Payment notes
+                  </p>
+                  <p className="mt-1 whitespace-pre-line text-sm text-text">
+                    {viewing.notes || "No additional notes."}
+                  </p>
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-col-reverse gap-3 border-t border-line px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+            <div className="flex flex-col-reverse gap-3 border-t border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6">
+              {viewingPaystack && viewing.status === "pending" && (
+                <p className="text-xs font-semibold text-amber-800 sm:mr-auto">
+                  This payment is confirmed automatically when Paystack reports
+                  the money received. It cannot be approved or rejected by hand.
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={() => setViewingContribution(null)}
@@ -662,13 +761,11 @@ export default function Contributions() {
                 Close
               </button>
 
-              {viewingContribution.status === "pending" && (
+              {canReview(viewing) && (
                 <>
                   <button
                     type="button"
-                    onClick={() =>
-                      openActionModal(viewingContribution, "reject")
-                    }
+                    onClick={() => openActionModal(viewing, "reject")}
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-primary-dark px-5 py-3 text-sm font-semibold text-primary-dark transition hover:bg-blush"
                   >
                     <XCircle size={16} />
@@ -677,9 +774,7 @@ export default function Contributions() {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      openActionModal(viewingContribution, "verify")
-                    }
+                    onClick={() => openActionModal(viewing, "verify")}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90"
                   >
                     <Check size={16} />
@@ -692,7 +787,7 @@ export default function Contributions() {
         </div>
       )}
 
-      {/* Verify / reject confirmation modal */}
+      {/* Verify / reject confirmation modal (historical manual payments only) */}
       {actionModal && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3 sm:p-5"
@@ -710,7 +805,7 @@ export default function Contributions() {
                 </h2>
                 <p className="mt-1 text-xs text-text-muted">
                   {actionModal.action === "verify"
-                    ? "Confirm that you have received this payment."
+                    ? "Confirm that you have received this older manual payment."
                     : "Provide a reason for rejecting this payment."}
                 </p>
               </div>

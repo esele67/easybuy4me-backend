@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Loader2, Receipt, Send, Users, Wallet } from "lucide-react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Receipt,
+  RefreshCw,
+  Users,
+  Wallet,
+  XCircle,
+} from "lucide-react";
 
 import memberService from "../../services/memberService";
 import { useToast } from "../../context/ToastContext";
-import { useCelebration } from "../../context/CelebrationContext";
 import { buildStanding } from "../../hooks/useMyGroupStanding";
 import Modal from "../../components/ui/Modal";
 import ProductThumb from "../../components/ui/ProductThumb";
@@ -23,46 +31,35 @@ import {
   Chip,
   ChipRow,
   Field,
-  Segmented,
   inputClass,
   primaryButtonClass,
-  textareaClass,
 } from "../../components/member/controls";
+import PaymentSuccessModal from "../../components/member/PaymentSuccessModal";
+import { ReceiptModal } from "../../components/member/PaymentReceipt";
+import { formatDateTime } from "../../utils/receiptImage";
 import { formatDate, money } from "../../utils/memberFormat";
 
 const PAGE_STEP = 8;
+const POLL_INTERVAL_MS = 3000;
+const POLL_MAX_ATTEMPTS = 40; // about two minutes
 
 const HISTORY_TABS = [
   ["all", "All"],
   ["pending", "Pending"],
   ["confirmed", "Confirmed"],
+  ["failed", "Unsuccessful"],
   ["rejected", "Rejected"],
 ];
 
-const METHODS = [
-  ["bank_transfer", "Bank transfer"],
-  ["cash", "Cash"],
-  ["pos", "POS"],
-  ["other", "Other"],
-];
-
-const today = () => {
-  const date = new Date();
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
+const matchesTab = (item, tab) => {
+  if (tab === "all") return true;
+  if (tab === "failed") return ["failed", "abandoned"].includes(item.status);
+  return item.status === tab;
 };
 
-const getEmptyForm = () => ({
-  membership_id: "",
-  amount: "",
-  method: "bank_transfer",
-  reference: "",
-  payment_date: today(),
-  notes: "",
-});
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const getEmptyForm = () => ({ membership_id: "", amount: "" });
 
 const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
@@ -79,23 +76,168 @@ const getProduct = (membership) => {
 const percent = (value, total) =>
   total > 0 ? Math.min(100, (value / total) * 100) : 0;
 
+const isPaystack = (item) => item.method === "paystack";
+
+const isWaitingPaystack = (item) =>
+  item.type === "payment" && isPaystack(item) && item.status === "pending";
+
+const isExpired = (item) =>
+  item.expires_at && new Date(item.expires_at) <= new Date();
+
+const statusLabel = (item) => {
+  if (isPaystack(item) && item.status === "pending") return "Awaiting payment";
+  if (item.status === "failed") return "Failed";
+  if (item.status === "abandoned") return "Abandoned";
+  return undefined;
+};
+
+const methodText = (item) => {
+  if (isPaystack(item)) {
+    return item.paystack_channel
+      ? `Paystack · ${item.paystack_channel}`
+      : "Paystack";
+  }
+  return String(item.method || "—").replaceAll("_", " ");
+};
+
+const failureNote = (item) => {
+  if (String(item.rejection_reason || "").startsWith("Paystack received")) {
+    return `Paystack received this payment but it could not be applied to your membership. Please contact support and quote reference ${item.paystack_reference}.`;
+  }
+
+  if (item.status === "abandoned") {
+    return "This payment was not completed, so nothing was added to your contributions.";
+  }
+
+  return (
+    item.gateway_response ||
+    "Paystack reported that this payment did not go through."
+  );
+};
+
+const NOTICES = {
+  checking: {
+    tone: "bg-blush text-primary-dark",
+    title: "Confirming your payment with Paystack...",
+    body: "Please keep this page open. This usually takes a few seconds.",
+    busy: true,
+  },
+  timeout: {
+    tone: "bg-amber-50 text-amber-800",
+    title: "Still waiting for Paystack",
+    body: "Paystack has not confirmed this payment yet. If you completed it, it will be confirmed automatically and you will be notified. Nothing is added to your confirmed balance until then.",
+    retry: true,
+  },
+  failed: {
+    tone: "bg-red-50 text-red-700",
+    title: "Payment was not successful",
+    body: "Paystack reported that this payment did not go through, so it was not added to your contributions. You can try again.",
+  },
+  abandoned: {
+    tone: "bg-gray-100 text-gray-700",
+    title: "Payment was not completed",
+    body: "This payment was not completed, so nothing was added to your contributions. You can start a new payment.",
+  },
+  missing: {
+    tone: "bg-red-50 text-red-700",
+    title: "Payment not found",
+    body: "We could not find this payment on your account.",
+  },
+  receipt_delay: {
+    tone: "bg-green-50 text-green-800",
+    title: "Payment confirmed",
+    body: "Paystack confirmed your payment. Your receipt is still being prepared. Open it from your transaction history in a moment.",
+  },
+};
+
+function PaymentNotice({ tracker, onCheckAgain, onDismiss }) {
+  const notice = NOTICES[tracker.phase];
+  if (!notice) return null;
+
+  const unapplied = String(
+    tracker.contribution?.rejection_reason || ""
+  ).startsWith("Paystack received");
+
+  const body =
+    tracker.phase === "failed" && unapplied
+      ? failureNote(tracker.contribution)
+      : notice.body;
+
+  return (
+    <div role="status" className={`rounded-2xl p-4 ${notice.tone}`}>
+      <div className="flex items-start gap-3">
+        {notice.busy && (
+          <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin" />
+        )}
+
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-extrabold">{notice.title}</p>
+          <p className="mt-1 text-xs leading-relaxed">{body}</p>
+
+          {!notice.busy && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {notice.retry && (
+                <button
+                  type="button"
+                  onClick={onCheckAgain}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold"
+                >
+                  <RefreshCw size={14} />
+                  Check again
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDismiss}
+                className="h-9 rounded-lg px-3 text-xs font-bold underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function MemberContributions() {
   const { showToast } = useToast();
-  const { celebrate } = useCelebration();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedMembershipId = searchParams.get("membership_id");
+  const returnReference =
+    searchParams.get("reference") || searchParams.get("trxref");
+
   const preselected = useRef(false);
+  const handledReturn = useRef(false);
+  const checkedOnLoad = useRef(false);
+  const tracking = useRef(new Set());
+  const celebrated = useRef(new Set());
+  const mounted = useRef(true);
 
   const [memberships, setMemberships] = useState([]);
   const [contributions, setContributions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
 
   const [form, setForm] = useState(getEmptyForm);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("all");
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
+
+  const [tracker, setTracker] = useState(null);
+  const [success, setSuccess] = useState(null);
+  const [receiptFor, setReceiptFor] = useState(null);
+  const [confirmCancelId, setConfirmCancelId] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const loadData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -125,8 +267,12 @@ export default function MemberContributions() {
         }
       }
 
-      setMemberships(membershipResponse?.data?.memberships || []);
+      const membershipList = membershipResponse?.data?.memberships || [];
+
+      setMemberships(membershipList);
       setContributions(contributionList);
+
+      return { memberships: membershipList, contributions: contributionList };
     } catch (err) {
       setError(
         getErrorMessage(
@@ -134,6 +280,7 @@ export default function MemberContributions() {
           "Unable to load your contributions. Please try again."
         )
       );
+      return null;
     } finally {
       setLoading(false);
     }
@@ -142,6 +289,156 @@ export default function MemberContributions() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  /* ---------------------------- Verification ---------------------------- */
+
+  // Runs only when the BACKEND reports the payment confirmed with a receipt.
+  const handleConfirmed = useCallback(
+    async (result) => {
+      const contribution = result.contribution;
+
+      if (celebrated.current.has(contribution.id)) return;
+      celebrated.current.add(contribution.id);
+
+      const fresh = await loadData({ silent: true });
+      const membership = fresh?.memberships.find(
+        (item) => Number(item.id) === Number(contribution.group_member_id)
+      );
+
+      let coversEverything = false;
+
+      if (membership && fresh) {
+        const confirmedTotal = fresh.contributions
+          .filter(
+            (item) =>
+              Number(item.group_member_id) === Number(membership.id) &&
+              item.type === "payment" &&
+              item.status === "confirmed"
+          )
+          .reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
+        coversEverything =
+          confirmedTotal >= Number(membership.amount_due || 0) - 0.005;
+      }
+
+      setTracker(null);
+      setSuccess({ contribution, coversEverything });
+    },
+    [loadData]
+  );
+
+  // Asks the backend (which asks Paystack) until the payment is settled.
+  const trackPayment = useCallback(
+    async (reference, { maxAttempts = POLL_MAX_ATTEMPTS } = {}) => {
+      if (!reference || tracking.current.has(reference)) return;
+
+      tracking.current.add(reference);
+      setTracker({ reference, phase: "checking" });
+
+      let receiptWaits = 0;
+
+      try {
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          if (!mounted.current) return;
+
+          let result = null;
+
+          try {
+            const response = await memberService.getPaystackStatus(reference);
+            result = response?.data || null;
+          } catch (err) {
+            if (err?.response?.status === 404) {
+              setTracker({ reference, phase: "missing" });
+              return;
+            }
+            // A network hiccup: keep trying.
+          }
+
+          if (result?.status === "confirmed") {
+            if (result.receipt_ready) {
+              await handleConfirmed(result);
+              return;
+            }
+
+            receiptWaits += 1;
+
+            if (receiptWaits >= 3) {
+              await loadData({ silent: true });
+              setTracker({ reference, phase: "receipt_delay" });
+              return;
+            }
+          } else if (
+            result?.status === "failed" ||
+            result?.status === "abandoned"
+          ) {
+            await loadData({ silent: true });
+            setTracker({
+              reference,
+              phase: result.status,
+              contribution: result.contribution,
+            });
+            return;
+          }
+
+          if (attempt < maxAttempts - 1) await sleep(POLL_INTERVAL_MS);
+        }
+
+        setTracker({ reference, phase: "timeout" });
+        loadData({ silent: true });
+      } finally {
+        tracking.current.delete(reference);
+      }
+    },
+    [handleConfirmed, loadData]
+  );
+
+  // One quiet check for a payment started earlier (no banner, no polling).
+  const quietCheck = useCallback(
+    async (reference) => {
+      if (tracking.current.has(reference)) return;
+
+      try {
+        const response = await memberService.getPaystackStatus(reference);
+        const result = response?.data;
+
+        if (result?.status === "confirmed" && result.receipt_ready) {
+          await handleConfirmed(result);
+        } else if (result && result.status !== "pending") {
+          await loadData({ silent: true });
+        }
+      } catch {
+        // Ignored: the payment is shown as pending until the next check.
+      }
+    },
+    [handleConfirmed, loadData]
+  );
+
+  // Returning from Paystack checkout: ?reference=...
+  useEffect(() => {
+    if (!returnReference || handledReturn.current) return;
+
+    handledReturn.current = true;
+
+    const next = new URLSearchParams(searchParams);
+    next.delete("reference");
+    next.delete("trxref");
+    setSearchParams(next, { replace: true });
+
+    trackPayment(returnReference);
+  }, [returnReference, searchParams, setSearchParams, trackPayment]);
+
+  // Opening the page with an unfinished Paystack payment: check it once.
+  useEffect(() => {
+    if (loading || checkedOnLoad.current) return;
+
+    checkedOnLoad.current = true;
+
+    contributions
+      .filter(isWaitingPaystack)
+      .forEach((item) => quietCheck(item.paystack_reference));
+  }, [loading, contributions, quietCheck]);
+
+  /* ------------------------------ Derived data ------------------------------ */
 
   const membershipById = useMemo(
     () => new Map(memberships.map((item) => [String(item.id), item])),
@@ -161,7 +458,6 @@ export default function MemberContributions() {
     [contributions]
   );
 
-  // Active memberships. Payments are only accepted while the group is open.
   const activeMemberships = useMemo(
     () => memberships.filter((membership) => membership.status === "active"),
     [memberships]
@@ -209,11 +505,15 @@ export default function MemberContributions() {
     };
   }, [contributions, owedRows]);
 
+  const waitingPayments = contributions.filter(isWaitingPaystack);
+
   const selectedRow = payableRows.find(
     (row) => String(row.membership.id) === String(form.membership_id)
   );
   const selectedMembership = selectedRow?.membership;
   const availableBalance = selectedRow?.available || 0;
+
+  /* -------------------------------- Actions -------------------------------- */
 
   const openPay = useCallback(
     (membershipId = "") => {
@@ -253,10 +553,11 @@ export default function MemberContributions() {
   };
 
   const closeSheet = () => {
-    if (!submitting) setSheetOpen(false);
+    if (!starting) setSheetOpen(false);
   };
 
-  const handleSubmit = async (event) => {
+  // Starting a payment only creates a PENDING record and opens Paystack.
+  const handlePay = async (event) => {
     event.preventDefault();
 
     if (!selectedMembership) {
@@ -273,68 +574,80 @@ export default function MemberContributions() {
 
     if (amount > availableBalance) {
       showToast(
-        `Your remaining amount available for submission is ${money(
+        `The most you can pay right now is ${money(
           availableBalance
-        )}. This includes payments awaiting verification.`,
+        )}. This already counts payments that are still pending.`,
         "error"
       );
       return;
     }
 
-    // Worked out before submitting, while the old history is still loaded.
-    const isFirstPayment = !contributions.some((item) => item.type === "payment");
-    const coversEverything = availableBalance - amount < 0.005;
-    const celebrationData = {
-      amount: money(amount),
-      groupName: selectedMembership.group?.name,
-    };
-
-    setSubmitting(true);
+    setStarting(true);
 
     try {
-      await memberService.submitContribution(selectedMembership.id, {
-        amount: form.amount,
-        method: form.method,
-        reference: form.reference.trim() || null,
-        payment_date: form.payment_date,
-        notes: form.notes.trim() || null,
-        idempotency_key: crypto.randomUUID(),
-      });
+      const response = await memberService.initiatePaystackPayment(
+        selectedMembership.id,
+        {
+          amount: form.amount,
+          idempotency_key: crypto.randomUUID(),
+        }
+      );
 
-      setSheetOpen(false);
+      const url = response?.data?.authorization_url;
 
-      if (coversEverything) {
-        celebrate("fully_paid", celebrationData);
-      } else if (isFirstPayment) {
-        celebrate("first_payment", celebrationData);
-      } else {
-        showToast(
-          "Your payment has been submitted. It is awaiting admin verification.",
-          "success"
-        );
+      if (!url) {
+        throw new Error("Paystack did not return a checkout link.");
       }
 
-      setForm(getEmptyForm());
-      await loadData({ silent: true });
+      window.location.assign(url);
     } catch (err) {
       showToast(
-        getErrorMessage(err, "Unable to submit your payment. Please try again."),
+        getErrorMessage(err, "Unable to start your payment. Please try again."),
         "error"
       );
-    } finally {
-      setSubmitting(false);
+      setStarting(false);
     }
   };
 
-  const filteredHistory = contributions.filter(
-    (item) => historyFilter === "all" || item.status === historyFilter
+  const checkNow = (item) =>
+    trackPayment(item.paystack_reference, { maxAttempts: 2 });
+
+  const cancelPayment = async (item) => {
+    if (confirmCancelId !== item.id) {
+      setConfirmCancelId(item.id);
+      return;
+    }
+
+    setBusyId(item.id);
+    setConfirmCancelId(null);
+
+    try {
+      const response = await memberService.cancelPaystackPayment(item.id);
+      const result = response?.data;
+
+      if (result?.status === "confirmed" && result.receipt_ready) {
+        await handleConfirmed(result);
+      } else {
+        showToast("Payment cancelled.", "success");
+        await loadData({ silent: true });
+      }
+    } catch (err) {
+      showToast(
+        getErrorMessage(err, "Unable to cancel this payment."),
+        "error"
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const filteredHistory = contributions.filter((item) =>
+    matchesTab(item, historyFilter)
   );
   const visibleHistory = filteredHistory.slice(0, visibleCount);
 
   const countFor = (value) =>
-    value === "all"
-      ? contributions.length
-      : contributions.filter((item) => item.status === value).length;
+    contributions.filter((item) => matchesTab(item, value)).length;
 
   if (loading) {
     return (
@@ -350,11 +663,19 @@ export default function MemberContributions() {
     <div className="mx-auto w-full max-w-3xl">
       <PageHeading
         title="Payments"
-        subtitle="Track what you owe and submit your contributions."
+        subtitle="Track what you owe and pay securely with Paystack."
       />
 
       <div className="space-y-6">
         <ErrorBanner message={error} onRetry={() => loadData()} />
+
+        {tracker && (
+          <PaymentNotice
+            tracker={tracker}
+            onCheckAgain={() => trackPayment(tracker.reference)}
+            onDismiss={() => setTracker(null)}
+          />
+        )}
 
         <section className="rounded-3xl bg-primary-dark p-5 text-white shadow-lg shadow-primary-dark/20 sm:p-6">
           <p className="text-xs font-semibold text-white/70">
@@ -375,7 +696,7 @@ export default function MemberContributions() {
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-xs text-white/70">Awaiting verification</dt>
+              <dt className="text-xs text-white/70">Awaiting confirmation</dt>
               <dd className="break-words text-base font-extrabold">
                 {money(summary.totalPending)}
               </dd>
@@ -389,9 +710,91 @@ export default function MemberContributions() {
             className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-primary-dark transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Wallet size={17} />
-            {payableRows.length === 0 ? "Nothing to pay right now" : "Make a payment"}
+            {payableRows.length === 0
+              ? "Nothing to pay right now"
+              : "Pay with Paystack"}
           </button>
         </section>
+
+        {waitingPayments.length > 0 && (
+          <section>
+            <SectionHeader
+              title="Awaiting payment"
+              subtitle="Finish these on Paystack, or cancel them to free up your balance"
+            />
+
+            <div className="space-y-3">
+              {waitingPayments.map((item) => {
+                const group = item.groupMember?.group;
+                const expired = isExpired(item);
+                const busy = busyId === item.id;
+
+                return (
+                  <Card key={item.id} className="border border-amber-200 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-text">
+                          {group?.product?.name || group?.name || "Group payment"}
+                        </p>
+                        <p className="mt-0.5 text-xs text-text-muted">
+                          Started {formatDateTime(item.createdAt)}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-base font-extrabold text-text">
+                        {money(item.amount)}
+                      </p>
+                    </div>
+
+                    <p className="mt-2 text-xs text-amber-800">
+                      {expired
+                        ? "This checkout has expired. Check its status or cancel it."
+                        : "Not confirmed yet. It only counts once Paystack confirms the money was received."}
+                    </p>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {!expired && item.paystack_authorization_url && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            window.location.assign(item.paystack_authorization_url)
+                          }
+                          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary-dark px-4 text-xs font-bold text-white"
+                        >
+                          <ExternalLink size={14} />
+                          Continue payment
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => checkNow(item)}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-4 text-xs font-bold text-text disabled:opacity-60"
+                      >
+                        <RefreshCw size={14} />
+                        Check status
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => cancelPayment(item)}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-red-700 disabled:opacity-60"
+                      >
+                        {busy ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <XCircle size={14} />
+                        )}
+                        {confirmCancelId === item.id ? "Tap again to cancel" : "Cancel"}
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <section>
           <SectionHeader
@@ -489,7 +892,7 @@ export default function MemberContributions() {
               title="No contributions found"
               message={
                 contributions.length === 0
-                  ? "Your payment history will appear here after you submit your first payment."
+                  ? "Your payment history will appear here after you make your first payment."
                   : "There are no payments with this status."
               }
             />
@@ -510,6 +913,10 @@ export default function MemberContributions() {
                     group?.product?.image_url || getProduct(membership).image,
                 };
                 const isRefund = item.type === "refund";
+                const reference = item.paystack_reference || item.reference;
+                const leaving = ["withdrawing", "withdrawn"].includes(
+                  membership?.status || item.groupMember?.status
+                );
 
                 return (
                   <Card key={item.id} className="p-4">
@@ -522,7 +929,9 @@ export default function MemberContributions() {
                         </p>
                         <p className="truncate text-xs text-text-muted">
                           {isRefund ? "Refund" : "Payment"} ·{" "}
-                          {formatDate(item.payment_date || item.createdAt)}
+                          {formatDate(
+                            item.paid_at || item.payment_date || item.createdAt
+                          )}
                         </p>
                       </div>
 
@@ -535,32 +944,53 @@ export default function MemberContributions() {
                           {isRefund ? "+" : ""}
                           {money(item.amount)}
                         </p>
-                        <StatusPill status={item.status} />
+                        <StatusPill
+                          status={item.status}
+                          label={statusLabel(item)}
+                        />
                       </div>
                     </div>
 
                     <p className="mt-3 break-all border-t border-line pt-3 text-xs capitalize text-text-muted">
-                      {String(item.method || "—").replaceAll("_", " ")}
-                      {item.reference ? ` · Ref ${item.reference}` : ""}
+                      {methodText(item)}
+                      {reference ? ` · Ref ${reference}` : ""}
                     </p>
 
                     {item.type === "payment" &&
-                      item.status === "pending" &&
-                      ["withdrawing", "withdrawn"].includes(
-                        membership?.status || item.groupMember?.status
-                      ) && (
-                        <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">
-                          You are leaving this group. This payment is still
-                          waiting for admin verification. Once it is confirmed,
-                          it is added to your refund.
+                      isPaystack(item) &&
+                      item.status === "confirmed" && (
+                        <button
+                          type="button"
+                          onClick={() => setReceiptFor(item.id)}
+                          className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-xl bg-blush px-4 text-xs font-bold text-primary-dark"
+                        >
+                          <Receipt size={15} />
+                          View receipt
+                        </button>
+                      )}
+
+                    {item.type === "payment" && item.status === "pending" && leaving && (
+                      <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+                        {isPaystack(item)
+                          ? "You are leaving this group. Once Paystack confirms this payment, it is added to your refund."
+                          : "You are leaving this group. This payment is still waiting for admin verification. Once it is confirmed, it is added to your refund."}
+                      </p>
+                    )}
+
+                    {isPaystack(item) &&
+                      ["failed", "abandoned"].includes(item.status) && (
+                        <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
+                          {failureNote(item)}
                         </p>
                       )}
 
-                    {item.status === "rejected" && item.rejection_reason && (
-                      <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
-                        Reason for rejection: {item.rejection_reason}
-                      </p>
-                    )}
+                    {!isPaystack(item) &&
+                      item.status === "rejected" &&
+                      item.rejection_reason && (
+                        <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
+                          Reason for rejection: {item.rejection_reason}
+                        </p>
+                      )}
                   </Card>
                 );
               })}
@@ -587,11 +1017,11 @@ export default function MemberContributions() {
       <Modal
         isOpen={sheetOpen}
         onClose={closeSheet}
-        title="Make a payment"
-        description="Submit your payment details for admin verification."
+        title="Pay with Paystack"
+        description="You will be taken to Paystack's secure checkout."
         size="md"
       >
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handlePay} className="space-y-5">
           <Field label="Select group" htmlFor="membership_id">
             <select
               id="membership_id"
@@ -637,15 +1067,15 @@ export default function MemberContributions() {
 
               <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
                 <div>
-                  <dt className="text-text-muted">Confirmed</dt>
-                  <dd className="break-words font-extrabold text-primary-dark">
-                    {money(selectedRow.confirmed)}
+                  <dt className="text-text-muted">Amount due</dt>
+                  <dd className="break-words font-extrabold text-text">
+                    {money(selectedRow.due)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-text-muted">Awaiting</dt>
-                  <dd className="break-words font-extrabold text-amber-700">
-                    {money(selectedRow.pending)}
+                  <dt className="text-text-muted">Confirmed</dt>
+                  <dd className="break-words font-extrabold text-primary-dark">
+                    {money(selectedRow.confirmed)}
                   </dd>
                 </div>
                 <div>
@@ -656,10 +1086,12 @@ export default function MemberContributions() {
                 </div>
               </dl>
 
-              <p className="mt-3 text-xs text-text-muted">
-                Pending and confirmed payments are both deducted when
-                calculating the amount you can submit.
-              </p>
+              {selectedRow.pending > 0 && (
+                <p className="mt-3 text-xs text-amber-800">
+                  {money(selectedRow.pending)} is still awaiting confirmation
+                  and is already deducted from what you can pay.
+                </p>
+              )}
             </div>
           )}
 
@@ -694,74 +1126,44 @@ export default function MemberContributions() {
             )}
           </Field>
 
-          <Field label="Payment method">
-            <Segmented
-              label="Payment method"
-              options={METHODS}
-              value={form.method}
-              onChange={(method) =>
-                setForm((previous) => ({ ...previous, method }))
-              }
-            />
-          </Field>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Payment date" htmlFor="payment_date">
-              <input
-                id="payment_date"
-                name="payment_date"
-                type="date"
-                value={form.payment_date}
-                onChange={updateForm}
-                max={today()}
-                required
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="Payment reference" htmlFor="reference" hint="optional">
-              <input
-                id="reference"
-                name="reference"
-                value={form.reference}
-                onChange={updateForm}
-                maxLength={80}
-                placeholder="Transaction reference"
-                className={inputClass}
-              />
-            </Field>
-          </div>
-
-          <Field label="Notes" htmlFor="notes" hint="optional">
-            <textarea
-              id="notes"
-              name="notes"
-              value={form.notes}
-              onChange={updateForm}
-              maxLength={500}
-              rows={3}
-              placeholder="Add any additional payment information..."
-              className={textareaClass}
-            />
-            <p className="mt-1 text-right text-xs text-text-muted">
-              {form.notes.length}/500
-            </p>
-          </Field>
+          <p className="rounded-xl bg-blush p-3 text-xs leading-relaxed text-primary-dark">
+            At checkout, Paystack shows the ways you can pay (card, bank
+            transfer or USSD, depending on what is available). Your payment is
+            added to your contributions only after Paystack confirms the money
+            was received.
+          </p>
 
           <button
             type="submit"
-            disabled={submitting || !selectedMembership || availableBalance <= 0}
+            disabled={starting || !selectedMembership || availableBalance <= 0}
             className={`w-full ${primaryButtonClass}`}
           >
-            {submitting ? (
+            {starting ? (
               <Loader2 size={17} className="animate-spin" />
             ) : (
-              <Send size={17} />
+              <Wallet size={17} />
             )}
-            {submitting ? "Submitting..." : "Submit payment"}
+            {starting ? "Opening Paystack..." : "Pay with Paystack"}
           </button>
         </form>
       </Modal>
+
+      <PaymentSuccessModal
+        data={success}
+        onClose={() => setSuccess(null)}
+        onViewReceipt={() => {
+          const id = success?.contribution?.id;
+          setSuccess(null);
+          if (id) setReceiptFor(id);
+        }}
+      />
+
+      {receiptFor && (
+        <ReceiptModal
+          contributionId={receiptFor}
+          onClose={() => setReceiptFor(null)}
+        />
+      )}
     </div>
   );
 }

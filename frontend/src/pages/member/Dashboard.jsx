@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  ChevronRight,
   Clock,
   FileText,
   Package,
   Plus,
   Receipt,
   Search,
+  ShoppingBag,
   Truck,
   Undo2,
 } from "lucide-react";
@@ -36,6 +38,10 @@ import {
   StatusPill,
 } from "../../components/member/ui";
 import { markBrowseIntroSeen } from "../../utils/onboarding";
+import {
+  markWelcomeShown,
+  shouldShowWelcome,
+} from "../../utils/welcomeSession";
 import {
   firstNameOf,
   formatDate,
@@ -131,34 +137,65 @@ function DashboardSkeleton() {
   );
 }
 
-// The banner under the search bar: soft gradient, headline, button and an
+const HERO_STYLES = `
+  @keyframes hb-float {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(-10px, 12px) scale(1.08); }
+  }
+  @keyframes hb-shine {
+    0%   { transform: translateX(-130%) skewX(-20deg); }
+    60%, 100% { transform: translateX(300%) skewX(-20deg); }
+  }
+  .hb-blob { animation: hb-float 9s ease-in-out infinite; }
+  .hb-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.4), transparent);
+    animation: hb-shine 3.4s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hb-blob, .hb-shine::after { animation: none; }
+  }
+`;
+
+// The banner under the search bar: soft gradient with drifting colour blobs,
+// a headline, your "Browse products" button with a gentle shine, and the
 // animated cart scene.
 function HeroBanner({ onAction }) {
   return (
-    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blush via-cream to-blush/60 p-5 sm:p-6">
-      <style>{ILLUSTRATION_STYLES}</style>
+    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blush via-cream to-blush/50 p-5 sm:p-6">
+      <style>
+        {ILLUSTRATION_STYLES}
+        {HERO_STYLES}
+      </style>
 
-      <span className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-primary/10" />
-      <span className="pointer-events-none absolute -bottom-16 left-1/3 h-36 w-36 rounded-full bg-primary/5" />
+      <span className="hb-blob pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-primary/10" />
+      <span
+        className="hb-blob pointer-events-none absolute -bottom-20 left-1/4 h-40 w-40 rounded-full bg-primary/[0.07]"
+        style={{ animationDelay: "-4s" }}
+      />
 
-      <div className="relative flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-extrabold leading-tight tracking-tight text-text sm:text-[26px]">
+      <div className="relative flex items-center">
+        <div className="min-w-0 flex-1 pr-1">
+          <h1 className="text-[23px] font-extrabold leading-[1.15] tracking-tight text-text sm:text-[28px]">
             What will your group buy?
           </h1>
-          <p className="mt-1.5 text-[13px] leading-5 text-text-muted">
+          <p className="mt-2 text-[13px] leading-5 text-text-muted">
             Pick a product, join a buying group and pay less together.
           </p>
           <button
             type="button"
             onClick={onAction}
-            className="mt-4 inline-flex h-10 items-center rounded-full bg-primary-dark px-5 text-sm font-bold text-white transition active:scale-95"
+            className="hb-shine relative mt-4 inline-flex h-11 items-center gap-2 overflow-hidden rounded-full bg-primary-dark px-5 text-sm font-bold text-white shadow-md shadow-primary-dark/25 transition active:scale-95"
           >
+            <ShoppingBag size={16} />
             Browse products
           </button>
         </div>
 
-        <BuyingIllustration className="w-[8.75rem] shrink-0 sm:w-[11rem]" />
+        <BuyingIllustration className="-mr-1 w-[9.5rem] shrink-0 sm:w-[12rem]" />
       </div>
     </section>
   );
@@ -312,8 +349,9 @@ function AttentionList({ items }) {
 }
 
 // A purchase the member has joined: product on top, money in the middle,
-// progress underneath.
-function PurchaseCard({ standing }) {
+// progress and a footer underneath. With a single purchase the card spans the
+// full width; with several they swipe sideways and the next one peeks in.
+function PurchaseCard({ standing, wide }) {
   const { membership, due, confirmed, pending, submitted, state } = standing;
   const group = membership.group || {};
   const product = group.product || {};
@@ -327,7 +365,9 @@ function PurchaseCard({ standing }) {
   return (
     <Link
       to={to}
-      className={`flex w-[17rem] shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.98] lg:w-auto ${CARD}`}
+      className={`flex shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] lg:w-auto ${CARD} ${
+        wide ? "w-full" : "w-[84%] max-w-[19rem]"
+      }`}
     >
       <div className="flex items-start gap-3">
         <ProductThumb
@@ -338,7 +378,7 @@ function PurchaseCard({ standing }) {
           size="h-12 w-12"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-bold text-text">
+          <p className="line-clamp-2 text-[15px] font-bold leading-5 text-text">
             {product.name || group.name || "Product"}
           </p>
           <p className="truncate text-xs text-text-muted">
@@ -370,6 +410,16 @@ function PurchaseCard({ standing }) {
       <p className="mt-1.5 text-xs font-semibold text-text-muted">
         {paidPercent}% paid
       </p>
+
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+        <span className="truncate text-xs text-text-muted">
+          Joined {formatDate(membership.joined_at)}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-primary-dark">
+          View details
+          <ChevronRight size={14} />
+        </span>
+      </div>
     </Link>
   );
 }
@@ -516,6 +566,13 @@ export default function MemberDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
+  // The welcome message appears once, right after logging in.
+  const [welcomeOpen] = useState(() => shouldShowWelcome(user));
+
+  useEffect(() => {
+    markWelcomeShown(user);
+  }, [user]);
+
   const {
     memberships,
     contributions,
@@ -611,18 +668,6 @@ export default function MemberDashboard() {
   const active = useMemo(
     () => joined.filter((standing) => standing.membership.status === "active"),
     [joined]
-  );
-
-  const totals = useMemo(
-    () =>
-      active.reduce(
-        (sum, standing) => ({
-          confirmed: sum.confirmed + standing.confirmed,
-          pending: sum.pending + standing.pending,
-        }),
-        { confirmed: 0, pending: 0 }
-      ),
-    [active]
   );
 
   // Purchases that still need a payment, the most urgent deadline first.
@@ -779,16 +824,8 @@ export default function MemberDashboard() {
   const error = standingError || extraError;
   const firstName = firstNameOf(user, "Member");
 
-  const hasNoActivity =
-    active.length === 0 &&
-    activeDeliveries.length === 0 &&
-    totals.confirmed === 0 &&
-    totals.pending === 0;
-
   const hasHistory =
     memberships.length > 0 || contributions.length > 0 || deliveries.length > 0;
-
-  const showWelcome = !error && hasNoActivity;
 
   const handleBrowse = () => {
     markBrowseIntroSeen(user);
@@ -815,7 +852,7 @@ export default function MemberDashboard() {
             Search products
           </Link>
 
-          {showWelcome ? (
+          {welcomeOpen ? (
             <WelcomeCard name={firstName} onAction={handleBrowse} />
           ) : (
             <HeroBanner onAction={handleBrowse} />
@@ -823,7 +860,7 @@ export default function MemberDashboard() {
 
           <CategoryGrid categories={categories} />
 
-          {!showWelcome && owing.length > 0 && (
+          {owing.length > 0 && (
             <ContinuePaying standing={owing[0]} more={owing.length - 1} />
           )}
 
@@ -838,11 +875,18 @@ export default function MemberDashboard() {
                 }`}
                 to="/member/groups"
               />
-              <div className={carouselClass}>
+              <div
+                className={
+                  joined.length === 1
+                    ? "grid grid-cols-1 gap-3 lg:grid-cols-2"
+                    : carouselClass
+                }
+              >
                 {joined.slice(0, 6).map((standing) => (
                   <PurchaseCard
                     key={standing.membership.id}
                     standing={standing}
+                    wide={joined.length === 1}
                   />
                 ))}
               </div>
@@ -883,7 +927,7 @@ export default function MemberDashboard() {
         <aside className="mt-6 min-w-0 space-y-6 lg:mt-0">
           <QuickActions className="hidden lg:block" />
 
-          {(!showWelcome || hasHistory) && (
+          {hasHistory && (
             <section>
               <SectionHeader
                 title="Recent transactions"
@@ -967,7 +1011,7 @@ export default function MemberDashboard() {
             </section>
           )}
 
-          {showWelcome && !hasHistory && (
+          {!hasHistory && (
             <div className="flex items-center gap-3 px-1">
               <IconTile icon={Package} />
               <p className="text-[13px] leading-5 text-text-muted">

@@ -1,6 +1,12 @@
 import { Router } from "express";
 import {
   submitContribution,
+  initiatePaystackPayment,
+  getPaystackStatus,
+  cancelPaystackPayment,
+  getReceipt,
+  downloadReceiptPdf,
+  getPaystackTransactions,
   getMyContributions,
   getPendingContributions,
   getApprovedContributions,
@@ -26,7 +32,18 @@ router.use(authenticate);
 
 router.get("/me", getMyContributions);
 
+// Closed: always answers with a clear "use Paystack" error.
 router.post("/memberships/:membershipId", submitContribution);
+
+router.post("/memberships/:membershipId/paystack", initiatePaystackPayment);
+
+router.get("/paystack/status/:reference", getPaystackStatus);
+
+router.get(
+  "/paystack-transactions",
+  authorize("admin", "super_admin"),
+  getPaystackTransactions
+);
 
 router.get(
   "/pending",
@@ -70,6 +87,12 @@ router.get(
   authorize("admin", "super_admin"),
   getGroupContributions
 );
+
+router.get("/:id/receipt", getReceipt);
+
+router.get("/:id/receipt/pdf", downloadReceiptPdf);
+
+router.post("/:id/cancel-payment", cancelPaystackPayment);
 
 router.patch(
   "/:id/verify",

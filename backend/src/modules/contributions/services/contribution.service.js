@@ -13,130 +13,129 @@ import ApiError from "../../../utils/ApiError.js";
 import { syncRefundAfterPayment } from "./refund.service.js";
 import { evaluateGroup } from "../../purchasing-groups/services/group-review.service.js";
 
-export async function submitContribution(
-  membershipId,
-  data,
-  currentUser
+/**
+ * Confirms a pending payment that the caller has ALREADY locked, inside the
+ * caller's transaction. Shared by the admin verification of historical manual
+ * payments and by Paystack confirmation, so both follow identical rules:
+ * membership checks, amount-due limit, refund synchronisation.
+ */
+export async function confirmLockedContribution(
+  contribution,
+  { fields = {}, refundActorId },
+  transaction
 ) {
-  return sequelize.transaction(async (transaction) => {
-    const membership = await GroupMember.findOne({
-      where: {
-        id: membershipId,
-        user_id: currentUser.id,
-      },
+  const membership = await GroupMember.findByPk(
+    contribution.group_member_id,
+    {
       transaction,
       lock: transaction.LOCK.UPDATE,
-    });
-
-    if (!membership) {
-      throw new ApiError(404, "Your group membership was not found.");
     }
+  );
 
-    if (membership.status !== "active") {
-      throw new ApiError(
-        400,
-        "You can only submit payments for an active membership."
-      );
-    }
+  if (!membership) {
+    throw new ApiError(404, "Group membership not found.");
+  }
 
-    const group = await PurchasingGroup.findByPk(
-      membership.group_id,
-      { transaction }
+  if (contribution.type !== "payment") {
+    throw new ApiError(
+      400,
+      "Only payment contributions can be verified here."
     );
+  }
 
-    if (!group || group.status !== "open") {
-      throw new ApiError(
-        400,
-        "Payments can only be submitted for an open group."
-      );
-    }
-
-    if (data.idempotency_key) {
-      const existing = await Contribution.findOne({
-        where: {
-          idempotency_key: data.idempotency_key,
-        },
-        transaction,
-      });
-
-      if (existing) {
-        if (Number(existing.group_member_id) !== Number(membership.id)) {
-          throw new ApiError(
-            409,
-            "This idempotency key has already been used."
-          );
-        }
-
-        return existing;
-      }
-    }
-
-    const amount = new Decimal(data.amount);
-
-    if (!amount.isFinite() || amount.lessThanOrEqualTo(0)) {
-      throw new ApiError(400, "Enter a valid payment amount.");
-    }
-
-    // Pending and confirmed payments both reserve the amount.
-    const existingPayments = await Contribution.findAll({
-      where: {
-        group_member_id: membership.id,
-        type: "payment",
-        status: {
-          [Op.in]: ["pending", "confirmed"],
-        },
-      },
-      attributes: ["amount"],
-      transaction,
-    });
-
-    const alreadySubmitted = existingPayments.reduce(
-      (total, payment) => total.plus(payment.amount),
-      new Decimal(0)
+  // A member who is leaving can still have money in the group. Their
+  // unverified payments must stay verifiable so the admin can account for
+  // them and refund the right amount.
+  if (!["active", "withdrawing", "withdrawn"].includes(membership.status)) {
+    throw new ApiError(
+      400,
+      "Payments cannot be verified for an inactive membership."
     );
+  }
 
-    const outstanding = new Decimal(membership.amount_due)
-      .minus(alreadySubmitted);
-
-    if (amount.greaterThan(outstanding)) {
-      throw new ApiError(
-        400,
-        `Your outstanding amount is ₦${Decimal.max(outstanding, 0).toFixed(2)}.`
-      );
-    }
-
-    const reference = data.reference?.trim() || null;
-
-    const referenceKey = reference
-      ? `${data.method}:${reference.toLowerCase()}`
-          .replace(/\s+/g, "")
-          .slice(0, 100)
-      : null;
-
-    const contribution = await Contribution.create(
-      {
-        group_member_id: membership.id,
-        type: "payment",
-        reason: null,
-        amount: amount.toFixed(2),
-        method: data.method,
-        reference,
-        reference_key: referenceKey,
-        idempotency_key: data.idempotency_key || null,
-        payment_date: data.payment_date,
-        notes: data.notes || null,
-        status: "pending",
-        submitted_by: currentUser.id,
-        verified_by: null,
-        verified_at: null,
-        rejection_reason: null,
-        withdrawal_request_id: null,
-      },
-      { transaction }
-    );
-
-    return contribution;
+  const confirmedPayments = await Contribution.findAll({
+    where: {
+      group_member_id: membership.id,
+      type: "payment",
+      status: "confirmed",
+      id: { [Op.ne]: contribution.id },
+    },
+    attributes: ["amount"],
+    transaction,
   });
+
+  const confirmedTotal = confirmedPayments.reduce(
+    (total, payment) => total.plus(payment.amount),
+    new Decimal(0)
+  );
+
+  const newTotal = confirmedTotal.plus(contribution.amount);
+
+  if (newTotal.greaterThan(membership.amount_due)) {
+    throw new ApiError(
+      400,
+      "This payment would exceed the member's amount due."
+    );
+  }
+
+  await contribution.update(
+    {
+      status: "confirmed",
+      rejection_reason: null,
+      ...fields,
+    },
+    { transaction }
+  );
+
+  // Keeps the member's refund in line with the money now confirmed.
+  const refundChange = await syncRefundAfterPayment(
+    membership.id,
+    refundActorId,
+    transaction
+  );
+
+  return {
+    groupId: membership.group_id,
+    userId: membership.user_id,
+    refundChange,
+  };
+}
+
+/**
+ * Runs after a confirmation has been committed. A failure here must never
+ * undo a payment that was already confirmed.
+ */
+export async function runPostConfirmationEffects({
+  contributionId,
+  groupId,
+  refundChange,
+}) {
+  if (refundChange === "outstanding") {
+    try {
+      const { notifyAdmins } = await import(
+        "../../notifications/services/notification.service.js"
+      );
+      await notifyAdmins({
+        groupId,
+        title: "Refund balance outstanding",
+        message:
+          "A payment from a member who already left was verified after their refund was paid. Open Withdrawals → Refunds to review the extra balance.",
+        key: `outstanding-after-payment:${contributionId}`,
+      });
+    } catch (error) {
+      console.error("Outstanding balance notice failed:", error.message);
+    }
+  }
+
+  // A confirmed payment can complete a group, including one that was waiting
+  // on a replacement member. Re-check it once the payment is committed.
+  if (groupId) {
+    try {
+      await evaluateGroup(groupId);
+    } catch (error) {
+      console.error("Group re-evaluation after payment failed:", error.message);
+    }
+  }
 }
 
 export async function getMyContributions(userId, query) {
@@ -201,32 +200,39 @@ export async function getMyContributions(userId, query) {
   };
 }
 
+const adminListInclude = () => [
+  {
+    model: GroupMember,
+    as: "groupMember",
+    include: [
+      {
+        model: PurchasingGroup,
+        as: "group",
+        attributes: ["id", "name", "bulk_price"],
+      },
+    ],
+  },
+  {
+    model: User,
+    as: "submitter",
+    attributes: ["id", "full_name", "email"],
+  },
+];
+
 export async function listPendingContributions(query) {
   const page = query.page || 1;
   const limit = query.limit || 20;
 
-  const where = { status: "pending", type: "payment" };
+  // Only historical manual payments appear in the admin verification queue.
+  const where = {
+    status: "pending",
+    type: "payment",
+    method: { [Op.ne]: "paystack" },
+  };
 
   const { rows, count } = await Contribution.findAndCountAll({
     where,
-    include: [
-      {
-        model: GroupMember,
-        as: "groupMember",
-        include: [
-          {
-            model: PurchasingGroup,
-            as: "group",
-            attributes: ["id", "name", "bulk_price"],
-          },
-        ],
-      },
-      {
-        model: User,
-        as: "submitter",
-        attributes: ["id", "full_name", "email"],
-      },
-    ],
+    include: adminListInclude(),
     order: [["createdAt", "ASC"]],
     limit,
     offset: (page - 1) * limit,
@@ -251,24 +257,7 @@ export async function listApprovedContributions(query) {
 
   const { rows, count } = await Contribution.findAndCountAll({
     where,
-    include: [
-      {
-        model: GroupMember,
-        as: "groupMember",
-        include: [
-          {
-            model: PurchasingGroup,
-            as: "group",
-            attributes: ["id", "name", "bulk_price"],
-          },
-        ],
-      },
-      {
-        model: User,
-        as: "submitter",
-        attributes: ["id", "full_name", "email"],
-      },
-    ],
+    include: adminListInclude(),
     order: [["verified_at", "DESC"]],
     limit,
     offset: (page - 1) * limit,
@@ -285,9 +274,43 @@ export async function listApprovedContributions(query) {
   };
 }
 
+// Every Paystack payment, any status (pending, confirmed, failed, abandoned).
+export async function listPaystackTransactions(query) {
+  const page = query.page || 1;
+  const limit = query.limit || 20;
+
+  const where = { method: "paystack", type: "payment" };
+
+  if (query.status) {
+    where.status = query.status;
+  }
+
+  const { rows, count } = await Contribution.findAndCountAll({
+    where,
+    include: adminListInclude(),
+    order: [["createdAt", "DESC"]],
+    limit,
+    offset: (page - 1) * limit,
+  });
+
+  return {
+    contributions: rows,
+    pagination: {
+      page,
+      limit,
+      total: count,
+      totalPages: Math.ceil(count / limit),
+    },
+  };
+}
+
+/**
+ * Admin verification is kept only for HISTORICAL manual payments that were
+ * still pending when Paystack was introduced. Paystack payments can never be
+ * confirmed by an admin: only Paystack's own confirmation does that.
+ */
 export async function verifyContribution(contributionId, adminUser) {
-  let groupId = null;
-  let refundChange = null;
+  let applied = null;
 
   const confirmed = await sequelize.transaction(async (transaction) => {
     const contribution = await Contribution.findByPk(
@@ -302,6 +325,13 @@ export async function verifyContribution(contributionId, adminUser) {
       throw new ApiError(404, "Contribution not found.");
     }
 
+    if (contribution.method === "paystack") {
+      throw new ApiError(
+        400,
+        "Paystack payments are confirmed automatically once Paystack reports the money received. They cannot be verified manually."
+      );
+    }
+
     if (contribution.status !== "pending") {
       throw new ApiError(
         400,
@@ -309,109 +339,26 @@ export async function verifyContribution(contributionId, adminUser) {
       );
     }
 
-    const membership = await GroupMember.findByPk(
-      contribution.group_member_id,
+    applied = await confirmLockedContribution(
+      contribution,
       {
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      }
-    );
-
-    if (!membership) {
-      throw new ApiError(404, "Group membership not found.");
-    }
-
-    if (contribution.type !== "payment") {
-      throw new ApiError(
-        400,
-        "Only payment contributions can be verified here."
-      );
-    }
-
-    // A member who is leaving can still have money in the group. Their
-    // unverified payments must stay verifiable so the admin can account for
-    // them and refund the right amount.
-    if (!["active", "withdrawing", "withdrawn"].includes(membership.status)) {
-      throw new ApiError(
-        400,
-        "Payments cannot be verified for an inactive membership."
-      );
-    }
-
-    const confirmedPayments = await Contribution.findAll({
-      where: {
-        group_member_id: membership.id,
-        type: "payment",
-        status: "confirmed",
-        id: { [Op.ne]: contribution.id },
+        refundActorId: adminUser.id,
+        fields: {
+          verified_by: adminUser.id,
+          verified_at: new Date(),
+        },
       },
-      attributes: ["amount"],
-      transaction,
-    });
-
-    const confirmedTotal = confirmedPayments.reduce(
-      (total, payment) => total.plus(payment.amount),
-      new Decimal(0)
-    );
-
-    const newTotal = confirmedTotal.plus(contribution.amount);
-
-    if (newTotal.greaterThan(membership.amount_due)) {
-      throw new ApiError(
-        400,
-        "This payment would exceed the member's amount due."
-      );
-    }
-
-    await contribution.update(
-      {
-        status: "confirmed",
-        verified_by: adminUser.id,
-        verified_at: new Date(),
-        rejection_reason: null,
-      },
-      { transaction }
-    );
-
-    groupId = membership.group_id;
-
-    // Keeps the member's refund in line with the money now confirmed.
-    refundChange = await syncRefundAfterPayment(
-      membership.id,
-      adminUser.id,
       transaction
     );
 
     return contribution;
   });
 
-  if (refundChange === "outstanding") {
-    try {
-      const { notifyAdmins } = await import(
-        "../../notifications/services/notification.service.js"
-      );
-      await notifyAdmins({
-        groupId,
-        title: "Refund balance outstanding",
-        message:
-          "A payment from a member who already left was verified after their refund was paid. Open Withdrawals → Refunds to review the extra balance.",
-        key: `outstanding-after-payment:${contributionId}`,
-      });
-    } catch (error) {
-      console.error("Outstanding balance notice failed:", error.message);
-    }
-  }
-
-  // A confirmed payment can complete a group, including one that was waiting
-  // on a replacement member. Re-check it once the payment is committed. A
-  // failed check must not undo a payment that was already confirmed.
-  if (groupId) {
-    try {
-      await evaluateGroup(groupId);
-    } catch (error) {
-      console.error("Group re-evaluation after payment failed:", error.message);
-    }
-  }
+  await runPostConfirmationEffects({
+    contributionId,
+    groupId: applied.groupId,
+    refundChange: applied.refundChange,
+  });
 
   return confirmed;
 }
@@ -432,6 +379,13 @@ export async function rejectContribution(
 
     if (!contribution) {
       throw new ApiError(404, "Contribution not found.");
+    }
+
+    if (contribution.method === "paystack") {
+      throw new ApiError(
+        400,
+        "Paystack payments cannot be rejected manually. Their status comes from Paystack."
+      );
     }
 
     if (contribution.status !== "pending") {
