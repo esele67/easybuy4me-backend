@@ -156,7 +156,7 @@ function MembershipCard({ standing }) {
   if (primary) actionLabel = state === "partial" ? "Pay balance" : "Make a payment";
 
   return (
-    <article className={`rounded-2xl bg-white p-4 ${CARD}`}>
+    <article className={`min-w-0 rounded-2xl bg-white p-4 ${CARD}`}>
       <div className="flex items-start gap-3">
         <ProductThumb
           product={{
@@ -350,7 +350,7 @@ export default function MyGroups() {
                   message="Try another filter."
                 />
               ) : (
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {shown.map((standing) => (
                     <MembershipCard
                       key={standing.membership.id}

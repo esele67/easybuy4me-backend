@@ -1,3 +1,4 @@
+// components/auth/AuthControls.jsx
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -22,7 +23,7 @@ export function AuthField({ label, name, type = "text", icon: Icon, ...props }) 
         name={name}
         type={isPassword && visible ? "text" : type}
         placeholder={label}
-        className={`h-12 w-full rounded-xl border border-line bg-white/60 pl-12 text-base outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:ring-4 focus:ring-primary/10 lg:[@media(max-height:760px)]:h-11 ${
+        className={`h-12 w-full rounded-xl border border-line bg-white/60 pl-12 text-base text-text outline-none transition placeholder:text-stone-400 focus:border-primary-dark focus:ring-4 focus:ring-primary/10 dark:border-transparent dark:bg-fill dark:focus:border-primary-dark lg:[@media(max-height:760px)]:h-11 ${
           isPassword ? "pr-12" : "pr-3"
         }`}
         {...props}
@@ -33,7 +34,7 @@ export function AuthField({ label, name, type = "text", icon: Icon, ...props }) 
           type="button"
           onClick={() => setVisible((value) => !value)}
           aria-label={visible ? "Hide password" : "Show password"}
-          className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100"
+          className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-white/10"
         >
           {visible ? <Eye size={19} /> : <EyeOff size={19} />}
         </button>
@@ -63,7 +64,7 @@ export function AuthError({ message }) {
   return (
     <div
       role="alert"
-      className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+      className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/30"
     >
       {message}
     </div>

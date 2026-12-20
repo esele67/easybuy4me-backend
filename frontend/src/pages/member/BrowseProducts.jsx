@@ -69,7 +69,7 @@ function ProductRow({ product, standing }) {
   return (
     <Link
       to={`/member/products/${product.id}`}
-      className={`flex items-center gap-3 rounded-2xl bg-white p-3 transition active:scale-[0.99] ${CARD}`}
+      className={`flex min-w-0 items-center gap-3 rounded-2xl bg-white p-3 transition active:scale-[0.99] ${CARD}`}
     >
       <ProductPhoto
         src={product.image_url}
@@ -360,7 +360,7 @@ export default function BrowseProducts() {
         <ErrorBanner message={error} onRetry={() => fetchProducts(1)} />
 
         {loading && (
-          <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 6 }, (_, index) => (
               <ProductSkeleton key={index} />
             ))}
@@ -369,7 +369,7 @@ export default function BrowseProducts() {
 
         {!loading && products.length > 0 && (
           <>
-            <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
               {products.map((product) => (
                 <ProductRow
                   key={product.id}

@@ -1,3 +1,4 @@
+// pages/auth/Login.jsx
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Lock, User } from "lucide-react";
@@ -9,6 +10,7 @@ import {
   AuthField,
   SubmitButton,
 } from "../../components/auth/AuthControls";
+import { rememberRole } from "../../hooks/useAuthTheme";
 import {
   clearNewSignup,
   getLandingPath,
@@ -46,6 +48,9 @@ export default function Login() {
       clearNewSignup();
 
       const loggedInUser = await login(form, remember);
+
+      // So the next visit to the sign-in pages matches this account's theme
+      rememberRole(loggedInUser);
 
       if (remember) {
         localStorage.setItem(REMEMBER_KEY, form.email);

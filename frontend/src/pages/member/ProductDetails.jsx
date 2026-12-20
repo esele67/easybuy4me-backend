@@ -361,6 +361,8 @@ export default function ProductDetails() {
   const [error, setError] = useState("");
   const [joinTarget, setJoinTarget] = useState(null);
   const [joining, setJoining] = useState(false);
+  // The list of purchasing groups stays hidden until "View open groups" is tapped.
+  const [showGroups, setShowGroups] = useState(false);
 
   const loadProductDetails = useCallback(
     async ({ silent = false } = {}) => {
@@ -407,8 +409,20 @@ export default function ProductDetails() {
 
   useEffect(() => {
     setJoinTarget(null);
+    setShowGroups(false);
     loadProductDetails();
   }, [loadProductDetails]);
+
+  // Once the list is shown, bring it into view.
+  useEffect(() => {
+    if (!showGroups) return;
+
+    const frame = requestAnimationFrame(() =>
+      groupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    );
+
+    return () => cancelAnimationFrame(frame);
+  }, [showGroups]);
 
   const handleJoinGroup = async (group, quantity) => {
     setJoining(true);
@@ -493,8 +507,7 @@ export default function ProductDetails() {
   );
   const productStanding = byProductId.get(String(id));
 
-  const scrollToGroups = () =>
-    groupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const toggleGroups = () => setShowGroups((open) => !open);
 
   return (
     <div>
@@ -583,50 +596,55 @@ export default function ProductDetails() {
         <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 lg:static">
           <button
             type="button"
-            onClick={scrollToGroups}
+            onClick={toggleGroups}
+            aria-expanded={showGroups}
             className={`w-full shadow-lg shadow-primary-dark/25 lg:shadow-none ${primaryButtonClass}`}
           >
             <Users size={18} />
-            {groups.length > 0
-              ? `View ${groups.length} open ${
-                  groups.length === 1 ? "group" : "groups"
-                }`
-              : "View groups"}
+            {showGroups
+              ? "Hide open groups"
+              : groups.length > 0
+                ? `View ${groups.length} open ${
+                    groups.length === 1 ? "group" : "groups"
+                  }`
+                : "View groups"}
           </button>
         </div>
 
-        <section ref={groupsRef} className="scroll-mt-24 lg:scroll-mt-28">
-          <SectionHeader
-            title="Available purchasing groups"
-            subtitle="Join an open group to buy this product at a reduced price."
-          />
-
-          {groups.length === 0 ? (
-            <EmptyState
-              icon={Users}
-              title="No open groups available"
-              message="There are currently no open purchasing groups for this product. Please check back later."
+        {showGroups && (
+          <section ref={groupsRef} className="scroll-mt-24 lg:scroll-mt-28">
+            <SectionHeader
+              title="Available purchasing groups"
+              subtitle="Join an open group to buy this product at a reduced price."
             />
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {groups.map((group) => (
-                <GroupCard
-                  key={group.id}
-                  group={group}
-                  product={product}
-                  standing={byGroupId.get(String(group.id)) || null}
-                  onJoin={setJoinTarget}
-                  onReplacementJoined={() =>
-                    Promise.all([
-                      refreshStanding({ silent: true }),
-                      loadProductDetails({ silent: true }),
-                    ])
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </section>
+
+            {groups.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title="No open groups available"
+                message="There are currently no open purchasing groups for this product. Please check back later."
+              />
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {groups.map((group) => (
+                  <GroupCard
+                    key={group.id}
+                    group={group}
+                    product={product}
+                    standing={byGroupId.get(String(group.id)) || null}
+                    onJoin={setJoinTarget}
+                    onReplacementJoined={() =>
+                      Promise.all([
+                        refreshStanding({ silent: true }),
+                        loadProductDetails({ silent: true }),
+                      ])
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       {joinTarget && (

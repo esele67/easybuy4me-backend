@@ -104,7 +104,7 @@ export function MemberSidebar({ unread = 0 }) {
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-sidebar text-white lg:flex">
       <div className="flex shrink-0 flex-col items-center px-4 pb-3 pt-7">
-        <div className="flex h-24 w-24 items-center justify-center rounded-full bg-cream shadow-md">
+        <div className="flex h-24 w-24 items-center justify-center rounded-full bg-[#f7f2ec] shadow-md">
           <img
             src="/logo.png"
             alt=""

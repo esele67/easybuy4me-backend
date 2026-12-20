@@ -1,4 +1,6 @@
-// hooks/useTheme.js  (NEW FILE)
+// hooks/useTheme.js  (replaces the earlier version)
+// The member app is DARK by default. Only a member who switches to light mode
+// in Profile has "light" saved.
 import { useCallback, useEffect, useState } from "react";
 
 const KEY = "easybuy4me_theme";
@@ -6,9 +8,9 @@ const EVENT = "easybuy4me-theme";
 
 export const readTheme = () => {
   try {
-    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 };
 

@@ -1,8 +1,9 @@
-
+// components/auth/SocialButtons.jsx
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FcGoogle } from "react-icons/fc";
 import { useAuth } from "../../context/AuthContext";
+import { rememberRole } from "../../hooks/useAuthTheme";
 import {
   clearNewSignup,
   markNewSignup,
@@ -64,6 +65,8 @@ export default function SocialButtons({ onError, remember = true }) {
       });
 
       const authenticatedUser = data.user;
+      rememberRole(authenticatedUser);
+
       const hasPhone = Boolean(
         String(authenticatedUser?.phone || "").trim()
       );
@@ -107,10 +110,13 @@ export default function SocialButtons({ onError, remember = true }) {
           Math.max(200, Math.floor(buttonRef.current.offsetWidth || 320))
         );
 
+        // Match the page: a dark Google button on the dark pages.
+        const dark = document.documentElement.dataset.theme === "dark";
+
         buttonRef.current.innerHTML = "";
         window.google.accounts.id.renderButton(buttonRef.current, {
           type: "standard",
-          theme: "outline",
+          theme: dark ? "filled_black" : "outline",
           size: "large",
           text: "continue_with",
           shape: "rectangular",
@@ -130,11 +136,11 @@ export default function SocialButtons({ onError, remember = true }) {
   return (
     <div className="mt-4 lg:[@media(max-height:760px)]:mt-3">
       <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-[#e8dcd3]" />
+        <span className="h-px flex-1 bg-[#e8dcd3] dark:bg-line" />
         <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
           Or continue with
         </span>
-        <span className="h-px flex-1 bg-[#e8dcd3]" />
+        <span className="h-px flex-1 bg-[#e8dcd3] dark:bg-line" />
       </div>
 
       {unavailable ? (
@@ -145,7 +151,7 @@ export default function SocialButtons({ onError, remember = true }) {
               "Google sign-in is not available right now. Please use email and password."
             )
           }
-          className="mt-3 flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-[#e8dcd3] bg-white text-sm font-bold text-primary-dark transition hover:bg-[#f3e8e1] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-dark/40"
+          className="mt-3 flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-[#e8dcd3] bg-white text-sm font-bold text-primary-dark transition hover:bg-[#f3e8e1] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-dark/40 dark:border-line dark:text-text dark:hover:bg-white/10"
         >
           <FcGoogle className="h-5 w-5" aria-hidden="true" />
           Continue with Google

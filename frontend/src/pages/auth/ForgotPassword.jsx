@@ -1,3 +1,4 @@
+// pages/auth/ForgotPassword.jsx
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail } from "lucide-react";
@@ -54,7 +55,7 @@ export default function ForgotPassword() {
       >
         <div
           role="status"
-          className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800"
+          className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800 dark:border-green-500/30"
         >
           {sentMessage}
         </div>
@@ -70,7 +71,7 @@ export default function ForgotPassword() {
             setSentMessage("");
             setEmail("");
           }}
-          className="mt-4 h-12 w-full rounded-xl border border-line bg-white/60 text-sm font-bold text-primary-dark transition hover:bg-[#f3e8e1]"
+          className="mt-4 h-12 w-full rounded-xl border border-line bg-white/60 text-sm font-bold text-primary-dark transition hover:bg-[#f3e8e1] dark:bg-fill dark:text-text dark:hover:bg-white/10"
         >
           Use a different email
         </button>

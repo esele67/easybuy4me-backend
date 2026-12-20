@@ -1,3 +1,6 @@
+/* Lets classes like dark:bg-surface apply when the page is in dark mode */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme static {
   /* Brand */
   --color-primary: #8f0304;
@@ -172,4 +175,47 @@ html[data-theme="dark"] .text-purple-700 {
 html[data-theme="dark"] .hero-img {
   background-color: #f7f2ec;
   border-radius: 1.5rem;
+}
+
+/* Lighter badge shades used by the payment and status badges */
+html[data-theme="dark"] .bg-green-100 {
+  background-color: rgb(34 197 94 / 0.18);
+}
+html[data-theme="dark"] .bg-amber-100 {
+  background-color: rgb(245 158 11 / 0.18);
+}
+html[data-theme="dark"] .bg-red-100 {
+  background-color: rgb(239 68 68 / 0.18);
+}
+html[data-theme="dark"] .bg-blue-100 {
+  background-color: rgb(59 130 246 / 0.18);
+}
+html[data-theme="dark"] .bg-purple-100 {
+  background-color: rgb(168 85 247 / 0.18);
+}
+html[data-theme="dark"] .bg-gray-200 {
+  background-color: rgb(255 255 255 / 0.12);
+}
+html[data-theme="dark"] .text-green-600,
+html[data-theme="dark"] .text-green-800 {
+  color: #4ade80;
+}
+html[data-theme="dark"] .text-amber-600 {
+  color: #fbbf24;
+}
+html[data-theme="dark"] .text-red-600,
+html[data-theme="dark"] .text-red-800 {
+  color: #f87171;
+}
+html[data-theme="dark"] .text-blue-600,
+html[data-theme="dark"] .text-blue-800 {
+  color: #60a5fa;
+}
+html[data-theme="dark"] .text-purple-600,
+html[data-theme="dark"] .text-purple-800 {
+  color: #c084fc;
+}
+html[data-theme="dark"] .text-gray-700,
+html[data-theme="dark"] .text-gray-500 {
+  color: #b8aeaf;
 }

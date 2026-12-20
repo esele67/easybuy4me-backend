@@ -1,11 +1,31 @@
-// components/member/MemberHeader.jsx
+// components/member/MemberHeader.jsx  (replaces the earlier version)
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ChevronLeft, Bell } from "lucide-react";
+import { Bell, ChevronLeft } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import { getRouteMeta } from "./memberNav";
 import { firstNameOf, getGreeting } from "../../utils/memberFormat";
 
+// Set to false if your logo.png has a transparent background and you want it
+// to sit directly on the header (no light circle behind it).
+const LOGO_ON_TILE = true;
+
+// "Amaka Eze" -> "AE", "Amaka" -> "A"
+const initialsOf = (user) => {
+  const parts = String(user?.full_name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+
+  return (
+    parts[0].charAt(0) + parts[parts.length - 1].charAt(0)
+  ).toUpperCase();
+};
+
+// Outlined round button with a red count badge on its corner.
 function BellLink({ unread, className }) {
   return (
     <Link
@@ -13,12 +33,37 @@ function BellLink({ unread, className }) {
       aria-label={`Notifications, ${unread} unread`}
       className={`relative flex items-center justify-center ${className}`}
     >
-      <Bell size={22} />
+      <Bell size={20} />
       {unread > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-page">
+        <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-dark px-1 text-[11px] font-bold leading-none text-white ring-2 ring-page">
           {unread > 9 ? "9+" : unread}
         </span>
       )}
+    </Link>
+  );
+}
+
+function Brand() {
+  return (
+    <Link
+      to="/member/dashboard"
+      aria-label="EasyBuy4Me home"
+      className="flex min-w-0 flex-1 items-center gap-2.5 transition-opacity active:opacity-70"
+    >
+      {LOGO_ON_TILE ? (
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f7f2ec] shadow-sm">
+          <img
+            src="/logo.png"
+            alt=""
+            className="h-7 w-7 object-contain mix-blend-multiply"
+          />
+        </span>
+      ) : (
+        <img src="/logo.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
+      )}
+      <span className="truncate text-xl font-extrabold tracking-tight text-text">
+        EasyBuy<span className="text-primary">4</span>Me
+      </span>
     </Link>
   );
 }
@@ -28,7 +73,6 @@ export default function MemberHeader({ unread = 0 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const meta = getRouteMeta(pathname);
-  const initial = firstNameOf(user, "U").charAt(0).toUpperCase();
 
   const goBack = () => {
     // Go back in history when there is somewhere to go, otherwise go to the
@@ -41,27 +85,8 @@ export default function MemberHeader({ unread = 0 }) {
     <>
       {/* Phones and tablets */}
       <header className="sticky top-0 z-30 bg-page/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:hidden">
-        <div className="mx-auto flex h-14 max-w-4xl items-center gap-2 px-4 sm:px-6">
-          {meta.home && (
-            // Home: avatar, "Welcome back" and the name on the left
-            <Link
-              to="/account/profile"
-              aria-label="My account"
-              className="flex min-w-0 flex-1 items-center gap-3 transition-opacity active:opacity-60"
-            >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-dark text-base font-bold text-white">
-                {initial}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-xs leading-4 text-text-muted">
-                  Welcome back
-                </span>
-                <span className="block truncate text-base font-extrabold leading-5 text-text">
-                  {firstNameOf(user, "Member")}
-                </span>
-              </span>
-            </Link>
-          )}
+        <div className="mx-auto flex h-16 max-w-4xl items-center gap-3 px-4 sm:px-6">
+          {meta.home && <Brand />}
 
           {meta.root && !meta.home && (
             // Other main tabs: large left-aligned title
@@ -89,11 +114,18 @@ export default function MemberHeader({ unread = 0 }) {
 
           <BellLink
             unread={unread}
-            className={`h-11 w-11 shrink-0 rounded-full transition-opacity active:opacity-50 ${
-              meta.home ? "bg-white text-text shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-text"
-            }`}
+            className="h-11 w-11 shrink-0 rounded-full border-2 border-line bg-white text-text transition active:scale-95"
           />
 
+          {meta.home && (
+            <Link
+              to="/account/profile"
+              aria-label="My account"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-dark text-[15px] font-bold text-white transition active:scale-95"
+            >
+              {initialsOf(user)}
+            </Link>
+          )}
         </div>
       </header>
 
@@ -116,15 +148,15 @@ export default function MemberHeader({ unread = 0 }) {
         <div className="flex shrink-0 items-center gap-4">
           <BellLink
             unread={unread}
-            className="h-11 w-11 rounded-full bg-cream text-primary shadow-sm transition hover:bg-primary hover:text-white"
+            className="h-11 w-11 rounded-full border-2 border-line bg-white text-text transition hover:border-primary hover:text-primary"
           />
           <Link
             to="/account/profile"
             className="flex items-center gap-3"
             aria-label="My account"
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary font-bold text-white">
-              {initial}
+            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-dark font-bold text-white">
+              {initialsOf(user)}
             </span>
             <span className="max-w-40 truncate text-sm font-bold">
               {user?.full_name}
