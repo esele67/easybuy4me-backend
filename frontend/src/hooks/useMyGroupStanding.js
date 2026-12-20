@@ -1,10 +1,13 @@
+// hooks/useMyGroupStanding.js
 import { useCallback, useEffect, useMemo, useState } from "react";
 import memberService from "../services/memberService";
+import { standingCache } from "../utils/standingCache";
 
 // A membership that has been withdrawn / removed no longer counts as "joined".
 const LEFT_STATUSES = ["withdrawn", "cancelled", "rejected", "removed"];
 const PAGE_LIMIT = 100;
 const MAX_PAGES = 10;
+const CACHE_MS = 10000;
 
 const lower = (value) => String(value ?? "").toLowerCase();
 
@@ -43,9 +46,11 @@ export function buildStanding({ due, confirmed, pending }) {
   };
 }
 
-// Adds up the member's payments per membership (confirmed and pending only).
-async function fetchPaymentSums() {
+// Adds up the member's payments per membership (confirmed and pending only)
+// and keeps the raw list so screens don't have to fetch it a second time.
+async function fetchPayments() {
   const sums = new Map();
+  const contributions = [];
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const response = await memberService.getMyContributions({
@@ -54,6 +59,7 @@ async function fetchPaymentSums() {
     });
 
     const list = response?.data?.contributions || [];
+    contributions.push(...list);
 
     list.forEach((item) => {
       if (lower(item.type) !== "payment") return;
@@ -74,44 +80,93 @@ async function fetchPaymentSums() {
     if (page >= totalPages) break;
   }
 
-  return sums;
+  return { sums, contributions };
+}
+
+function requestStanding(force) {
+  const cache = standingCache;
+
+  if (!force && cache.data && Date.now() - cache.at < CACHE_MS) {
+    return Promise.resolve(cache.data);
+  }
+  if (!force && cache.inflight) return cache.inflight;
+
+  const request = Promise.allSettled([
+    memberService.getMyMemberships(),
+    fetchPayments(),
+  ])
+    .then(([membershipResult, paymentResult]) => {
+      let memberships = null;
+      let error = "";
+
+      if (membershipResult.status === "fulfilled") {
+        const records = membershipResult.value?.data?.memberships;
+        memberships = Array.isArray(records) ? records : [];
+      } else {
+        const err = membershipResult.reason;
+        error =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load your purchasing groups. Please try again.";
+      }
+
+      const data = {
+        memberships,
+        error,
+        sums: paymentResult.status === "fulfilled" ? paymentResult.value.sums : null,
+        contributions:
+          paymentResult.status === "fulfilled"
+            ? paymentResult.value.contributions
+            : [],
+      };
+
+      // Only remember a good, still-current result.
+      if (memberships && cache.inflight === request) {
+        cache.data = data;
+        cache.at = Date.now();
+      }
+
+      return data;
+    })
+    .finally(() => {
+      if (cache.inflight === request) cache.inflight = null;
+    });
+
+  cache.inflight = request;
+  return request;
 }
 
 // Memberships plus how much has been paid in each group.
 export default function useMyGroupStanding() {
   const [memberships, setMemberships] = useState([]);
   const [sums, setSums] = useState(null); // null = payments unavailable
+  const [contributions, setContributions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async ({ silent = false } = {}) => {
+  const load = useCallback(async ({ silent = false, force = false } = {}) => {
     if (!silent) setLoading(true);
     setError("");
 
-    const [membershipResult, paymentResult] = await Promise.allSettled([
-      memberService.getMyMemberships(),
-      fetchPaymentSums(),
-    ]);
+    const data = await requestStanding(force);
 
-    if (membershipResult.status === "fulfilled") {
-      const records = membershipResult.value?.data?.memberships;
-      setMemberships(Array.isArray(records) ? records : []);
-    } else {
-      const err = membershipResult.reason;
-      setError(
-        err?.response?.data?.message ||
-          err?.message ||
-          "Unable to load your purchasing groups. Please try again."
-      );
-    }
+    if (data.memberships) setMemberships(data.memberships);
+    else setError(data.error);
 
-    setSums(paymentResult.status === "fulfilled" ? paymentResult.value : null);
+    setSums(data.sums);
+    setContributions(data.contributions);
     setLoading(false);
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Called after something changed (joined, paid...), so it skips the cache.
+  const refresh = useCallback(
+    (options = {}) => load({ ...options, force: true }),
+    [load]
+  );
 
   const { byMembershipId, byGroupId, byProductId } = useMemo(() => {
     const membershipMap = new Map();
@@ -183,11 +238,12 @@ export default function useMyGroupStanding() {
 
   return {
     memberships,
+    contributions,
     byMembershipId,
     byGroupId,
     byProductId,
     loading,
     error,
-    refresh: load,
+    refresh,
   };
 }

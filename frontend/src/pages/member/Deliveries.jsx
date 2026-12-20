@@ -1,31 +1,39 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import {
-  AlertCircle, Check, CheckCircle2, Clock, Package, PackageCheck, RefreshCw, Truck, X,
-} from "lucide-react";
+import { Link } from "react-router-dom";
+import { Loader2, RefreshCw, Truck } from "lucide-react";
 
 import memberService from "../../services/memberService";
 import { useToast } from "../../context/ToastContext";
+import Modal from "../../components/ui/Modal";
 import ProductThumb from "../../components/ui/ProductThumb";
-import Skeleton, { StatCardSkeleton } from "../../components/ui/Skeleton";
+import Skeleton from "../../components/ui/Skeleton";
+import StepTracker from "../../components/member/StepTracker";
+import {
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeading,
+  Pill,
+} from "../../components/member/ui";
+import {
+  Chip,
+  ChipRow,
+  Segmented,
+  inputClass,
+  primaryButtonClass,
+  secondaryButtonClass,
+  textareaClass,
+} from "../../components/member/controls";
+import { formatDate, money, titleCase } from "../../utils/memberFormat";
 
-const STYLES = `
-  @keyframes md-rise {
-    from { opacity: 0; transform: translateY(12px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .md-rise { animation: md-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: var(--d, 0ms); }
-  @media (prefers-reduced-motion: reduce) { .md-rise { animation: none; } }
-`;
-
-const BADGES = {
-  pending: "bg-amber-100 text-amber-700",
-  ready: "bg-blue-100 text-blue-700",
-  out_for_delivery: "bg-purple-100 text-purple-700",
-  completed: "bg-green-100 text-green-700",
-  cancelled: "bg-red-100 text-red-700",
-  paid: "bg-green-100 text-green-700",
-  unpaid: "bg-amber-100 text-amber-700",
+const TONES = {
+  pending: "amber",
+  ready: "blue",
+  out_for_delivery: "purple",
+  completed: "green",
+  cancelled: "red",
+  paid: "green",
+  unpaid: "amber",
 };
 
 const EXPLAIN = {
@@ -36,15 +44,14 @@ const EXPLAIN = {
   cancelled: "This delivery was cancelled.",
 };
 
-const TABS = ["all", "pending", "ready", "out_for_delivery", "completed", "cancelled"];
-const input = "w-full rounded-xl border border-line bg-white px-4 py-3 text-sm outline-none focus:border-primary";
-const primary = "rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50";
-
-const readable = (value) => String(value || "").replaceAll("_", " ");
-const money = (value) =>
-  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(Number(value || 0));
-const day = (value) =>
-  value ? new Date(value).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "Not set";
+const TABS = [
+  "all",
+  "pending",
+  "ready",
+  "out_for_delivery",
+  "completed",
+  "cancelled",
+];
 
 const productOf = (item) => ({
   name: item.groupMember.group.product?.name || item.groupMember.group.name,
@@ -56,70 +63,49 @@ const feeText = (item) => {
   return Number(item.delivery_fee) > 0 ? money(item.delivery_fee) : "Not set yet";
 };
 
-function Badge({ status }) {
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold capitalize ${BADGES[status] || "bg-gray-100 text-gray-600"}`}>
-      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {readable(status)}
-    </span>
-  );
-}
-
-function StatCard({ label, value, description, icon: Icon, index }) {
-  return (
-    <div className="md-rise group relative overflow-hidden rounded-2xl border border-primary-dark/15 bg-cream p-5 shadow-md transition duration-200 hover:-translate-y-0.5 hover:border-primary-dark hover:bg-primary-dark" style={{ "--d": `${index * 70}ms` }}>
-      <Icon aria-hidden="true" className="pointer-events-none absolute -bottom-5 -right-3 h-24 w-24 text-primary opacity-[0.07] group-hover:text-white group-hover:opacity-10" />
-      <div className="relative flex items-start justify-between gap-3">
-        <h3 className="font-bold text-text group-hover:text-white">{label}</h3>
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary-dark text-white group-hover:bg-white group-hover:text-primary-dark">
-          <Icon size={20} />
-        </span>
-      </div>
-      <p className="relative mt-3 text-3xl font-extrabold text-text group-hover:text-white">{value}</p>
-      <p className="relative mt-1 text-sm text-text-muted group-hover:text-white/75">{description}</p>
-    </div>
-  );
+function StatusBadge({ status }) {
+  return <Pill tone={TONES[status] || "gray"}>{titleCase(status)}</Pill>;
 }
 
 function Progress({ item }) {
   if (item.status === "cancelled") {
-    return <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{EXPLAIN.cancelled}</p>;
+    return (
+      <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
+        {EXPLAIN.cancelled}
+      </p>
+    );
   }
 
-  const steps = item.method === "delivery"
-    ? ["pending", "ready", "out_for_delivery", "completed"]
-    : ["pending", "ready", "completed"];
-  const current = steps.indexOf(item.status);
+  const steps =
+    item.method === "delivery"
+      ? ["pending", "ready", "out_for_delivery", "completed"]
+      : ["pending", "ready", "completed"];
 
   return (
-    <ol className="flex" aria-label={`Delivery status: ${readable(item.status)}`}>
-      {steps.map((step, index) => {
-        const reached = index <= current;
-        return (
-          <li key={step} className="relative flex-1 text-center">
-            {index > 0 && <span className={`absolute right-1/2 top-3 h-0.5 w-full ${reached ? "bg-primary-dark" : "bg-line"}`} />}
-            <span className={`relative mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 ${reached ? "border-primary-dark bg-primary-dark text-white" : "border-line bg-white"}`}>
-              {reached && <Check size={13} strokeWidth={3} />}
-            </span>
-            <span className={`mt-1.5 block text-[10px] font-semibold capitalize sm:text-xs ${reached ? "text-primary-dark" : "text-text-muted"}`}>
-              {step === "ready" && item.method === "pickup" ? "Ready for pickup" : readable(step)}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
+    <StepTracker
+      steps={steps}
+      current={steps.indexOf(item.status)}
+      label={`Delivery status: ${titleCase(item.status)}`}
+      labelFor={(step) =>
+        step === "ready" && item.method === "pickup"
+          ? "Ready for pickup"
+          : titleCase(step)
+      }
+    />
   );
 }
 
 function Details({ title, rows }) {
   return (
-    <section className="rounded-2xl border border-line bg-white p-4">
+    <section className="rounded-2xl border border-line bg-cream p-4">
       <h3 className="mb-3 font-extrabold text-text">{title}</h3>
       <dl className="grid grid-cols-2 gap-4">
         {rows.map(([label, value]) => (
           <div key={label} className="min-w-0">
             <dt className="text-xs font-semibold text-text-muted">{label}</dt>
-            <dd className="mt-1 break-words text-sm font-bold text-text">{value || "Not available"}</dd>
+            <dd className="mt-1 break-words text-sm font-bold text-text">
+              {value || "Not available"}
+            </dd>
           </div>
         ))}
       </dl>
@@ -137,6 +123,7 @@ function MethodForm({ item, onSaved }) {
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
+
     try {
       const response = await memberService.chooseDeliveryMethod(item.id, {
         method,
@@ -146,120 +133,205 @@ function MethodForm({ item, onSaved }) {
       showToast(response.message, "success");
       await onSaved(response.data.delivery);
     } catch (error) {
-      showToast(error.response?.data?.message || "Unable to save your choice.", "error");
+      showToast(
+        error.response?.data?.message || "Unable to save your choice.",
+        "error"
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <form onSubmit={save} className="space-y-3 rounded-2xl border border-line bg-white p-4">
-      <h3 className="font-extrabold text-text">{item.method_chosen ? "Change" : "Choose"} fulfilment method</h3>
-      <select value={method} onChange={(e) => setMethod(e.target.value)} className={input} aria-label="Fulfilment method">
-        <option value="pickup">Pickup</option>
-        <option value="delivery">Delivery</option>
-      </select>
+    <form
+      onSubmit={save}
+      className="space-y-3 rounded-2xl border border-line bg-white p-4"
+    >
+      <h3 className="font-extrabold text-text">
+        {item.method_chosen ? "Change" : "Choose"} how you receive it
+      </h3>
+
+      <Segmented
+        label="Fulfilment method"
+        value={method}
+        onChange={setMethod}
+        options={[
+          ["pickup", "Pickup"],
+          ["delivery", "Delivery"],
+        ]}
+      />
+
       {method === "pickup" ? (
-        <p className="text-sm text-text-muted">Collect from: {item.order.pickup_location}</p>
+        <p className="text-sm text-text-muted">
+          Collect from: {item.order.pickup_location}
+        </p>
       ) : (
         <>
-          <textarea required minLength={5} maxLength={400} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Delivery address" className={input} />
-          <input required type="tel" maxLength={20} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Recipient phone number" className={input} />
-          <p className="text-xs text-text-muted">An admin sets the delivery fee. It is paid separately from your group payments.</p>
+          <textarea
+            required
+            minLength={5}
+            maxLength={400}
+            rows={3}
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="Delivery address"
+            aria-label="Delivery address"
+            className={textareaClass}
+          />
+          <input
+            required
+            type="tel"
+            maxLength={20}
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="Recipient phone number"
+            aria-label="Recipient phone number"
+            className={inputClass}
+          />
+          <p className="text-xs text-text-muted">
+            An admin sets the delivery fee. It is paid separately from your
+            group payments.
+          </p>
         </>
       )}
-      <button type="submit" disabled={busy} className={primary}>Confirm choice</button>
+
+      <button
+        type="submit"
+        disabled={busy}
+        className={`w-full ${primaryButtonClass}`}
+      >
+        {busy && <Loader2 size={17} className="animate-spin" />}
+        Confirm choice
+      </button>
     </form>
   );
 }
 
-function DeliveryModal({ item, onClose, onSaved }) {
+function DeliverySheet({ item, onClose, onSaved }) {
   const product = productOf(item);
   const home = item.method === "delivery";
 
-  useEffect(() => {
-    const onKey = (event) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Delivery tracking" className="flex max-h-[92vh] w-full max-w-2xl animate-fade-up flex-col overflow-hidden rounded-3xl border border-line bg-cream shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-line px-5 py-4">
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={product.name}
+      description={item.order.reference}
+      size="lg"
+    >
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
           <ProductThumb product={product} size="h-12 w-12" />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-lg font-extrabold text-text">{product.name}</h2>
-            <p className="truncate text-xs text-text-muted">{item.order.reference}</p>
-          </div>
-          <Badge status={item.status} />
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-text-muted hover:bg-blush"><X size={20} /></button>
+          <StatusBadge status={item.status} />
         </div>
 
-        <div className="space-y-5 overflow-y-auto p-5">
-          <p className="rounded-xl bg-blush p-3 text-sm font-semibold text-primary-dark">
-            {EXPLAIN[item.status]}
-            {item.completed_at && ` Completed on ${day(item.completed_at)}.`}
-          </p>
-          <Progress item={item} />
+        <p className="rounded-xl bg-blush p-3 text-sm font-semibold text-primary-dark">
+          {EXPLAIN[item.status]}
+          {item.completed_at &&
+            ` Completed on ${formatDate(item.completed_at, "—")}.`}
+        </p>
 
-          <Details title="Order" rows={[
+        <Progress item={item} />
+
+        <Details
+          title="Order"
+          rows={[
             ["Group", item.groupMember.group.name],
             ["Quantity", item.quantity_expected],
-            ["Order date", day(item.order.createdAt)],
-            ["Order status", readable(item.order.status)],
-          ]} />
+            ["Order date", formatDate(item.order.createdAt, "Not set")],
+            ["Order status", titleCase(item.order.status)],
+          ]}
+        />
 
-          <Details title={home ? "Delivery" : "Pickup"} rows={home ? [
-            ["Address", item.delivery_address],
-            ["Recipient", item.groupMember.full_name],
-            ["Phone", item.recipient_phone],
-            ["Expected date", day(item.order.expected_delivery_date)],
-            ...(item.agent ? [["Delivery agent", `${item.agent.full_name}${item.agent.phone ? `, ${item.agent.phone}` : ""}`]] : []),
-          ] : [
-            ["Pickup location", item.order.pickup_location],
-            ["Ready to collect", item.status === "ready" ? "Yes" : item.status === "completed" ? "Collected" : "Not yet"],
-            ["Expected date", day(item.order.expected_delivery_date)],
-            ["Bring", "Your order reference"],
-          ]} />
+        <Details
+          title={home ? "Delivery" : "Pickup"}
+          rows={
+            home
+              ? [
+                  ["Address", item.delivery_address],
+                  ["Recipient", item.groupMember.full_name],
+                  ["Phone", item.recipient_phone],
+                  [
+                    "Expected date",
+                    formatDate(item.order.expected_delivery_date, "Not set"),
+                  ],
+                  ...(item.agent
+                    ? [
+                        [
+                          "Delivery agent",
+                          `${item.agent.full_name}${
+                            item.agent.phone ? `, ${item.agent.phone}` : ""
+                          }`,
+                        ],
+                      ]
+                    : []),
+                ]
+              : [
+                  ["Pickup location", item.order.pickup_location],
+                  [
+                    "Ready to collect",
+                    item.status === "ready"
+                      ? "Yes"
+                      : item.status === "completed"
+                        ? "Collected"
+                        : "Not yet",
+                  ],
+                  [
+                    "Expected date",
+                    formatDate(item.order.expected_delivery_date, "Not set"),
+                  ],
+                  ["Bring", "Your order reference"],
+                ]
+          }
+        />
 
-          {home && (
-            <Details title="Delivery fee" rows={[
+        {home && (
+          <Details
+            title="Delivery fee"
+            rows={[
               ["Amount", feeText(item)],
-              ["Status", <Badge key="fee" status={item.fee_status} />],
+              ["Status", <StatusBadge key="fee" status={item.fee_status} />],
               ["Reference", item.fee_reference],
-              ["Date paid", item.fee_paid_at ? day(item.fee_paid_at) : null],
-            ]} />
-          )}
-          {item.fee_status === "unpaid" && (
-            <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-              You owe {money(item.delivery_fee)}. Pay EasyBuy4Me and an admin will confirm it. Your delivery waits until then.
-            </p>
-          )}
+              [
+                "Date paid",
+                item.fee_paid_at ? formatDate(item.fee_paid_at, "—") : null,
+              ],
+            ]}
+          />
+        )}
 
-          {item.can_choose && <MethodForm key={item.id} item={item} onSaved={onSaved} />}
-        </div>
+        {item.fee_status === "unpaid" && (
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
+            You owe {money(item.delivery_fee)}. Pay EasyBuy4Me and an admin will
+            confirm it. Your delivery waits until then.
+          </p>
+        )}
+
+        {item.can_choose && (
+          <MethodForm key={item.id} item={item} onSaved={onSaved} />
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
-export default function Deliveries() {
-  const { pathname } = useLocation();
+export default function MyDeliveries() {
   const [data, setData] = useState({ deliveries: [], summary: {} });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("all");
-  const [viewing, setViewing] = useState(null);
-  const ordersPath = pathname.startsWith("/group-leader") ? "/group-leader/orders" : "/member/orders";
+  const [viewingId, setViewingId] = useState(null);
 
   const load = useCallback(async () => {
     setError("");
+
     try {
       const response = await memberService.getMyDeliveries();
       setData(response.data);
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to load your deliveries.");
+      setError(
+        err.response?.data?.message || "Unable to load your deliveries."
+      );
     } finally {
       setLoading(false);
     }
@@ -269,115 +341,153 @@ export default function Deliveries() {
     load();
   }, [load]);
 
-  const closeModal = useCallback(() => setViewing(null), []);
-  const saved = async (delivery) => {
-    setViewing(delivery);
-    await load();
-  };
+  const closeSheet = useCallback(() => setViewingId(null), []);
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-10 w-64" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          {[0, 1, 2, 3, 4].map((i) => <StatCardSkeleton key={i} />)}
-        </div>
-        <Skeleton className="h-96 w-full" />
+      <div className="space-y-4">
+        <Skeleton className="h-20 w-full rounded-2xl" />
+        <Skeleton className="h-12 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
       </div>
     );
   }
 
   const { deliveries, summary } = data;
   const shown = deliveries.filter((d) => tab === "all" || d.status === tab);
+  const viewing = deliveries.find((d) => d.id === viewingId) || null;
+
   const stats = [
-    ["Total Deliveries", summary.total, "All your deliveries", Package],
-    ["Pending", summary.pending, "Being prepared", Clock],
-    ["Ready for Pickup", summary.ready_for_pickup, "Ready to collect", PackageCheck],
-    ["Out for Delivery", summary.out_for_delivery, "On the way", Truck],
-    ["Completed", summary.completed, "Fulfilled", CheckCircle2],
+    ["Total", summary.total],
+    ["Pending", summary.pending],
+    ["Ready", summary.ready_for_pickup],
+    ["On the way", summary.out_for_delivery],
+    ["Done", summary.completed],
   ];
 
   return (
-    <div className="space-y-6 lg:space-y-8">
-      <style>{STYLES}</style>
+    <div className="mx-auto w-full max-w-4xl">
+      <PageHeading
+        title="My deliveries"
+        subtitle="Track the fulfilment of your orders."
+        action={
+          <button type="button" onClick={load} className={primaryButtonClass}>
+            <RefreshCw size={17} />
+            Refresh
+          </button>
+        }
+      />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-text sm:text-3xl">My Deliveries</h1>
-          <p className="mt-1 text-sm text-text-muted">Track the fulfilment of your orders.</p>
+      <div className="space-y-5">
+        <ErrorBanner message={error} onRetry={load} />
+
+        <div className="flex items-center gap-3">
+          <Card className="min-w-0 flex-1 p-4">
+            <dl className="grid grid-cols-5 divide-x divide-line text-center">
+              {stats.map(([label, value]) => (
+                <div key={label} className="px-0.5">
+                  <dd className="text-xl font-extrabold text-text">
+                    {value ?? 0}
+                  </dd>
+                  <dt className="text-[10px] font-semibold text-text-muted">
+                    {label}
+                  </dt>
+                </div>
+              ))}
+            </dl>
+          </Card>
+          <button
+            type="button"
+            onClick={load}
+            aria-label="Refresh"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-text-muted shadow-sm transition active:scale-95 lg:hidden"
+          >
+            <RefreshCw size={17} />
+          </button>
         </div>
-        <button type="button" onClick={load} className={`inline-flex items-center justify-center gap-2 ${primary}`}>
-          <RefreshCw size={17} /> Refresh
-        </button>
-      </div>
 
-      {error && (
-        <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <AlertCircle size={19} />
-          <p className="flex-1">{error}</p>
-          <button type="button" onClick={load} className="font-semibold underline">Try again</button>
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {stats.map(([label, value, description, icon], index) => (
-          <StatCard key={label} index={index} label={label} value={value ?? 0} description={description} icon={icon} />
-        ))}
-      </div>
-
-      <section className="space-y-5 rounded-2xl border border-white/50 bg-cream p-4 shadow-md sm:p-6">
-        <div className="flex gap-6 overflow-x-auto border-b border-line">
+        <ChipRow label="Filter deliveries">
           {TABS.map((item) => (
-            <button key={item} type="button" onClick={() => setTab(item)}
-              className={`-mb-px whitespace-nowrap border-b-2 pb-3 text-sm font-semibold capitalize ${tab === item ? "border-primary-dark text-primary-dark" : "border-transparent text-text-muted hover:text-primary"}`}>
-              {readable(item)}
-            </button>
+            <Chip key={item} active={tab === item} onClick={() => setTab(item)}>
+              {titleCase(item)}
+            </Chip>
           ))}
-        </div>
+        </ChipRow>
 
         {shown.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-line bg-white px-5 py-12 text-center">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blush text-primary"><Truck size={26} /></span>
-            <p className="font-bold text-text">No deliveries here</p>
-            <p className="max-w-sm text-sm text-text-muted">Your deliveries appear after you place an order.</p>
-            <Link to={ordersPath} className={`mt-3 ${primary}`}>Go to My Orders</Link>
-          </div>
+          <EmptyState
+            icon={Truck}
+            title="No deliveries here"
+            message="Your deliveries appear after you place an order."
+            action={{ label: "Go to my orders", to: "/member/orders" }}
+          />
         ) : (
-          <div className="grid gap-5 lg:grid-cols-2">
-            {shown.map((item, index) => (
-              <article key={item.id} className="md-rise flex flex-col gap-4 rounded-2xl border border-line bg-white p-4 shadow-sm hover:border-primary-dark sm:p-5" style={{ "--d": `${Math.min(index, 6) * 70}ms` }}>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {shown.map((item) => (
+              <Card key={item.id} className="space-y-4 p-4">
                 <div className="flex items-start gap-3">
-                  <ProductThumb product={productOf(item)} size="h-14 w-14" />
+                  <ProductThumb product={productOf(item)} size="h-12 w-12" />
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-lg font-extrabold text-text">{productOf(item).name}</h3>
-                    <p className="truncate text-xs text-text-muted">{item.groupMember.group.name} · {item.order.reference}</p>
+                    <p className="truncate text-base font-extrabold text-text">
+                      {productOf(item).name}
+                    </p>
+                    <p className="truncate text-xs text-text-muted">
+                      {item.groupMember.group.name} · {item.order.reference}
+                    </p>
                   </div>
-                  <Badge status={item.status} />
+                  <StatusBadge status={item.status} />
                 </div>
+
                 <Progress item={item} />
-                <dl className="grid grid-cols-2 gap-3 text-sm">
+
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl bg-cream p-3 text-xs">
                   {[
                     ["Quantity", item.quantity_expected],
-                    ["Order date", day(item.order.createdAt)],
-                    ["Method", readable(item.method)],
-                    ["Order status", readable(item.order.status)],
+                    ["Method", titleCase(item.method)],
                     ["Delivery fee", feeText(item)],
-                    ["Expected date", day(item.order.expected_delivery_date)],
+                    [
+                      "Expected date",
+                      formatDate(item.order.expected_delivery_date, "Not set"),
+                    ],
                   ].map(([label, value]) => (
                     <div key={label}>
-                      <dt className="text-xs text-text-muted">{label}</dt>
-                      <dd className="font-bold capitalize text-text">{value}</dd>
+                      <dt className="text-text-muted">{label}</dt>
+                      <dd className="font-extrabold text-text">{value}</dd>
                     </div>
                   ))}
                 </dl>
-                <button type="button" onClick={() => setViewing(item)} className={`mt-auto ${primary}`}>Track delivery</button>
-              </article>
+
+                {item.can_choose && (
+                  <p className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+                    Choose how you want to receive this order.
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setViewingId(item.id)}
+                  className={`w-full ${
+                    item.can_choose ? primaryButtonClass : secondaryButtonClass
+                  }`}
+                >
+                  {item.can_choose ? "Choose and track" : "Track delivery"}
+                </button>
+              </Card>
             ))}
           </div>
         )}
-      </section>
 
-      {viewing && <DeliveryModal item={viewing} onClose={closeModal} onSaved={saved} />}
+        <p className="text-center text-xs text-text-muted">
+          Need to see your orders?{" "}
+          <Link to="/member/orders" className="font-bold text-primary-dark underline">
+            Go to My orders
+          </Link>
+        </p>
+      </div>
+
+      {viewing && (
+        <DeliverySheet item={viewing} onClose={closeSheet} onSaved={load} />
+      )}
     </div>
   );
 }

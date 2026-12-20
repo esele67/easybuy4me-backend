@@ -1,4 +1,6 @@
+// services/memberService.js
 import api from "./api";
+import { standingCache } from "../utils/standingCache";
 
 const memberService = {
   // Products
@@ -41,6 +43,7 @@ const memberService = {
         terms_accepted: true,
       }
     );
+    standingCache.clear();
     return response.data;
   },
 
@@ -60,6 +63,7 @@ const memberService = {
       `/contributions/memberships/${membershipId}`,
       contributionData
     );
+    standingCache.clear();
     return response.data;
   },
 
@@ -93,6 +97,7 @@ const memberService = {
       membership_id: membershipId,
       reason,
     });
+    standingCache.clear();
     return response.data;
   },
 
@@ -101,6 +106,7 @@ const memberService = {
       `/withdrawals/${withdrawalId}/replacement/join`,
       { terms_accepted: true }
     );
+    standingCache.clear();
     return response.data;
   },
 };

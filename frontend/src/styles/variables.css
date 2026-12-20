@@ -7,11 +7,13 @@
 
   /* Dashboard (from mockup) */
   --color-sidebar: #4a090a;
-  --color-page: #d6d1ce;
+  /* Lighter app background so white cards stand out like a native app.
+     (It was #d6d1ce. Put that back if you want the old look.) */
+  --color-page: #f4f1ef;
   --color-header: #ded9d6;
   --color-cream: #f6efe7;
   --color-blush: #f4d3d1;
-  --color-line: #e2d6d0;
+  --color-line: #e8e0db;
 
   /* Surfaces */
   --color-background: #f7f5f4;
@@ -43,6 +45,8 @@
 
   --animate-shimmer: shimmer 1.5s infinite;
   --animate-fade-up: fade-up 0.25s ease-out;
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-sheet-up: sheet-up 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 
   @keyframes shimmer {
     100% {
@@ -54,6 +58,18 @@
     from {
       opacity: 0;
       transform: translateY(8px);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
     }
   }
 }

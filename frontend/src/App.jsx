@@ -4,15 +4,18 @@ import {
   Route,
   Navigate,
   Outlet,
+  useParams,
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { CelebrationProvider } from "./context/CelebrationContext";
+import { PwaProvider } from "./context/PwaContext";
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 import PublicRoute from "./routes/PublicRoute";
 
 import DashboardLayout from "./layouts/DashboardLayout";
+import MemberLayout from "./layouts/MemberLayout";
 import { LoadingSpinner } from "./components/common";
 
 import Login from "./pages/auth/Login";
@@ -37,14 +40,26 @@ import Reconciliation from "./pages/admin/Reconciliation";
 
 import GroupLeaderDashboard from "./pages/group-leader/Dashboard";
 
+// Original member pages. Group Leader still uses these three, unchanged.
+import MemberOrders from "./pages/member/Orders";
+import MemberDeliveries from "./pages/member/Deliveries";
+import MemberWithdrawals from "./pages/member/Withdrawals";
+
+// Member app pages.
 import MemberDashboard from "./pages/member/Dashboard";
 import BrowseProducts from "./pages/member/BrowseProducts";
 import ProductDetails from "./pages/member/ProductDetails";
 import MyGroups from "./pages/member/MyGroups";
 import MemberContributions from "./pages/member/Contributions";
-import MemberOrders from "./pages/member/Orders";
-import MemberDeliveries from "./pages/member/Deliveries";
-import MemberWithdrawals from "./pages/member/Withdrawals";
+import MyOrders from "./pages/member/Orders";
+import MyDeliveries from "./pages/member/Deliveries";
+import MyWithdrawals from "./pages/member/Withdrawals";
+import MemberNotifications from "./pages/member/Notifications";
+import MemberMore from "./pages/member/More";
+import MemberGroupDetails from "./pages/member/MemberGroupDetails";
+import MemberProfile from "./pages/member/MemberProfile";
+import MemberBank from "./pages/member/MemberBank";
+import MemberSecurity from "./pages/member/MemberSecurity";
 import GroupDetails from "./pages/shared/GroupDetails";
 
 const ROLE_HOME = {
@@ -54,6 +69,11 @@ const ROLE_HOME = {
   group_leader: "/group-leader/dashboard",
   member: "/member/dashboard",
 };
+
+const normalizeRole = (user) =>
+  String(user?.role || "")
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
 
 // Wraps every logged-in page. Whichever page a brand-new signup lands on,
 // they are sent to the onboarding screens first. Once onboarding is finished
@@ -70,6 +90,31 @@ function OnboardingGate() {
   return <Outlet />;
 }
 
+// The account pages are shared by every role. Members get the mobile app
+// layout; everyone else keeps the existing dashboard layout.
+function AccountLayout() {
+  const { user } = useAuth();
+
+  return normalizeRole(user) === "member" ? (
+    <MemberLayout />
+  ) : (
+    <DashboardLayout />
+  );
+}
+
+// Members see the redesigned account page; other roles see the original.
+function ByRole({ member: MemberPage, other: OtherPage }) {
+  const { user } = useAuth();
+
+  return normalizeRole(user) === "member" ? <MemberPage /> : <OtherPage />;
+}
+
+// Passes the group id to the member group page and resets it between groups.
+function MemberGroupRoute() {
+  const { id } = useParams();
+  return <MemberGroupDetails key={id} id={id} />;
+}
+
 function DashboardRedirect() {
   const { user, loading, isAuthenticated, logout } = useAuth();
 
@@ -77,9 +122,7 @@ function DashboardRedirect() {
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
-  const role = String(user?.role || "")
-    .toLowerCase()
-    .replace(/[\s-]+/g, "_");
+  const role = normalizeRole(user);
 
   if (ROLE_HOME[role]) return <Navigate to={ROLE_HOME[role]} replace />;
 
@@ -140,13 +183,22 @@ function AppRoutes() {
         {/* Redirect users to their respective dashboards */}
         <Route path="/dashboard" element={<DashboardRedirect />} />
 
-        {/* Account security: every signed-in role */}
+        {/* Account pages: every signed-in role */}
         <Route element={<ProtectedRoute />}>
-          <Route element={<DashboardLayout />}>
+          <Route element={<AccountLayout />}>
             <Route path="/account" element={<Navigate to="/account/profile" replace />} />
-            <Route path="/account/profile" element={<MyProfile />} />
-            <Route path="/account/bank" element={<BankDetails />} />
-            <Route path="/account/security" element={<AccountSecurity />} />
+            <Route
+              path="/account/profile"
+              element={<ByRole member={MemberProfile} other={MyProfile} />}
+            />
+            <Route
+              path="/account/bank"
+              element={<ByRole member={MemberBank} other={BankDetails} />}
+            />
+            <Route
+              path="/account/security"
+              element={<ByRole member={MemberSecurity} other={AccountSecurity} />}
+            />
           </Route>
         </Route>
 
@@ -172,7 +224,7 @@ function AppRoutes() {
           </Route>
         </Route>
 
-        {/* Group Leader routes */}
+        {/* Group Leader routes (unchanged) */}
         <Route element={<ProtectedRoute allowedRoles={["group_leader"]} />}>
           <Route path="/group-leader" element={<DashboardLayout />}>
             <Route path="dashboard" element={<GroupLeaderDashboard />} />
@@ -185,16 +237,18 @@ function AppRoutes() {
 
         {/* Member routes */}
         <Route element={<ProtectedRoute allowedRoles={["member"]} />}>
-          <Route path="/member" element={<DashboardLayout />}>
+          <Route path="/member" element={<MemberLayout />}>
             <Route path="dashboard" element={<MemberDashboard />} />
             <Route path="browse" element={<BrowseProducts />} />
             <Route path="products/:id" element={<ProductDetails />} />
             <Route path="groups" element={<MyGroups />} />
-            <Route path="groups/:id" element={<GroupDetails />} />
+            <Route path="groups/:id" element={<MemberGroupRoute />} />
             <Route path="contributions" element={<MemberContributions />} />
-            <Route path="orders" element={<MemberOrders />} />
-            <Route path="deliveries" element={<MemberDeliveries />} />
-            <Route path="withdrawals" element={<MemberWithdrawals />} />
+            <Route path="orders" element={<MyOrders />} />
+            <Route path="deliveries" element={<MyDeliveries />} />
+            <Route path="withdrawals" element={<MyWithdrawals />} />
+            <Route path="notifications" element={<MemberNotifications />} />
+            <Route path="more" element={<MemberMore />} />
           </Route>
         </Route>
       </Route>
@@ -208,14 +262,16 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <ToastProvider>
-        <AuthProvider>
-          <CelebrationProvider>
-            <AppRoutes />
-          </CelebrationProvider>
-        </AuthProvider>
-      </ToastProvider>
-    </BrowserRouter>
+    <PwaProvider>
+      <BrowserRouter>
+        <ToastProvider>
+          <AuthProvider>
+            <CelebrationProvider>
+              <AppRoutes />
+            </CelebrationProvider>
+          </AuthProvider>
+        </ToastProvider>
+      </BrowserRouter>
+    </PwaProvider>
   );
 }

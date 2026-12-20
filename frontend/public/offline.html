@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#4a090a" />
+    <title>You're offline · EasyBuy4Me</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #d6d1ce;
+        color: #1f1a1a;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        text-align: center;
+      }
+      main {
+        max-width: 360px;
+        padding: 32px 24px;
+        background: #fff;
+        border: 1px solid #e2d6d0;
+        border-radius: 24px;
+      }
+      h1 { margin: 0 0 8px; font-size: 22px; color: #6d0203; }
+      p { margin: 0 0 20px; color: #6b6263; line-height: 1.5; font-size: 15px; }
+      button {
+        height: 48px;
+        padding: 0 28px;
+        border: 0;
+        border-radius: 12px;
+        background: #6d0203;
+        color: #fff;
+        font-size: 15px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You're offline</h1>
+      <p>
+        EasyBuy4Me needs an internet connection to load your groups and
+        payments. Check your connection and try again.
+      </p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>
