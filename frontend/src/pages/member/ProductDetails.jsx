@@ -40,6 +40,13 @@ import { formatDate, money } from "../../utils/memberFormat";
 
 const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 
+// Look of the hero stage. Tweak these to change the glow and pedestal.
+const STAGE_GLOW =
+  "radial-gradient(circle at 50% 44%, rgba(255,255,255,0.95) 0%, rgba(255,205,205,0.6) 34%, rgba(255,40,40,0.22) 58%, rgba(255,40,40,0) 74%)";
+const RING_COLOR = "rgba(255, 60, 60, 0.85)";
+const RING_GLOW =
+  "0 0 18px rgba(255, 40, 40, 0.65), inset 0 0 14px rgba(255, 40, 40, 0.45)";
+
 const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
 
@@ -55,20 +62,94 @@ const savingOf = (group, product) => {
 const percent = (value, total) =>
   total > 0 ? Math.min(100, (value / total) * 100) : 0;
 
-// The whole product picture, sitting straight on the page (no card).
+// The product picture on its own glowing stage: no card, no white box.
+// The image's light background is blended away over the glow, its edges
+// fade out, and it floats and tilts gently above a pedestal ring.
 function HeroImage({ product }) {
   const [failed, setFailed] = useState("");
+  const stageRef = useRef(null);
   const image = product.image_url;
+  const showImage = image && image !== failed;
+
+  const handleMove = (event) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width - 0.5;
+    const y = (event.clientY - rect.top) / rect.height - 0.5;
+
+    stage.style.setProperty("--tx", `${(-y * 10).toFixed(2)}deg`);
+    stage.style.setProperty("--ty", `${(x * 14).toFixed(2)}deg`);
+  };
+
+  const handleLeave = () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    stage.style.setProperty("--tx", "0deg");
+    stage.style.setProperty("--ty", "0deg");
+  };
 
   return (
-    <div className="hero-img mx-auto flex aspect-square w-full max-w-sm items-center justify-center">
-      {image && image !== failed ? (
-        <img
-          src={image}
-          alt={product.name}
-          onError={() => setFailed(image)}
-          className="img-blend h-full w-full object-contain p-3"
-        />
+    <div
+      ref={stageRef}
+      onPointerMove={handleMove}
+      onPointerLeave={handleLeave}
+      onPointerUp={handleLeave}
+      className="hero-img relative mx-auto aspect-square w-full max-w-sm touch-pan-y select-none"
+      style={{ background: showImage ? STAGE_GLOW : undefined }}
+    >
+      <style>{`
+        @keyframes pd-float {
+          0%, 100% {
+            transform: perspective(900px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) translateY(0);
+          }
+          50% {
+            transform: perspective(900px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) translateY(-9px);
+          }
+        }
+        .pd-float {
+          transform: perspective(900px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg));
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .pd-float { animation: pd-float 6s ease-in-out infinite; }
+        }
+      `}</style>
+
+      {showImage ? (
+        <>
+          {/* Pedestal: two glowing rings and a soft shadow under the product */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-[2%] left-1/2 h-[12%] w-[86%] -translate-x-1/2 rounded-[50%] bg-black/60 blur-xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-[4%] left-1/2 h-[11%] w-[80%] -translate-x-1/2 rounded-[50%] border-2"
+            style={{ borderColor: RING_COLOR, boxShadow: RING_GLOW }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-[6%] left-1/2 h-[7%] w-[60%] -translate-x-1/2 rounded-[50%] border"
+            style={{ borderColor: RING_COLOR, opacity: 0.55 }}
+          />
+
+          <img
+            src={image}
+            alt={product.name}
+            draggable={false}
+            onError={() => setFailed(image)}
+            className="pd-float absolute inset-x-0 top-0 h-[90%] w-full object-contain p-3"
+            style={{
+              mixBlendMode: "multiply",
+              WebkitMaskImage:
+                "radial-gradient(ellipse closest-side at 50% 50%, #000 80%, transparent 100%)",
+              maskImage:
+                "radial-gradient(ellipse closest-side at 50% 50%, #000 80%, transparent 100%)",
+            }}
+          />
+        </>
       ) : (
         <div className="flex h-full w-full items-center justify-center rounded-3xl bg-blush text-primary">
           <Package size={72} strokeWidth={1.3} />
@@ -518,12 +599,13 @@ export default function ProductDetails() {
         <section className="md:grid md:grid-cols-2 md:items-center md:gap-10">
           <HeroImage product={product} />
 
-          <div className="mt-5 md:mt-0">
+          {/* On phones this layers up over the bottom of the product image */}
+          <div className="relative z-10 -mt-12 md:mt-0">
             <Pill tone="brand" className="w-fit">
               {product.category || "Product"}
             </Pill>
 
-            <h1 className="mt-3 break-words text-2xl font-extrabold leading-tight tracking-tight text-text sm:text-3xl">
+            <h1 className="mt-3 break-words text-2xl font-extrabold leading-tight tracking-tight text-text drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:text-3xl">
               {product.name}
             </h1>
 
