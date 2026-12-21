@@ -37,6 +37,28 @@ function loadGoogleScript() {
   return gisPromise;
 }
 
+const readDark = () => document.documentElement.dataset.theme === "dark";
+
+// True while the page is in dark mode, and follows it when it changes
+// (for example when the window is resized past the desktop breakpoint).
+function usePageIsDark() {
+  const [dark, setDark] = useState(readDark);
+
+  useEffect(() => {
+    setDark(readDark());
+
+    const observer = new MutationObserver(() => setDark(readDark()));
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
+  return dark;
+}
+
 export default function SocialButtons({ onError, remember = true }) {
   const { loginWithGoogle } = useAuth();
   const navigate = useNavigate();
@@ -45,8 +67,10 @@ export default function SocialButtons({ onError, remember = true }) {
   const buttonRef = useRef(null);
   const busyRef = useRef(false);
   const handlerRef = useRef(null);
+  const initializedRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(!GOOGLE_CLIENT_ID);
+  const dark = usePageIsDark();
 
   handlerRef.current = async (response) => {
     if (busyRef.current || !response?.credential) return;
@@ -91,6 +115,8 @@ export default function SocialButtons({ onError, remember = true }) {
     }
   };
 
+  // Draws the Google button. Runs again when the page switches between
+  // light and dark, so the button always matches the page.
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return undefined;
 
@@ -100,18 +126,18 @@ export default function SocialButtons({ onError, remember = true }) {
       .then(() => {
         if (cancelled || !buttonRef.current) return;
 
-        window.google.accounts.id.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          callback: (response) => handlerRef.current?.(response),
-        });
+        if (!initializedRef.current) {
+          window.google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: (response) => handlerRef.current?.(response),
+          });
+          initializedRef.current = true;
+        }
 
         const width = Math.min(
           400,
           Math.max(200, Math.floor(buttonRef.current.offsetWidth || 320))
         );
-
-        // Match the page: a dark Google button on the dark pages.
-        const dark = document.documentElement.dataset.theme === "dark";
 
         buttonRef.current.innerHTML = "";
         window.google.accounts.id.renderButton(buttonRef.current, {
@@ -131,7 +157,7 @@ export default function SocialButtons({ onError, remember = true }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [dark]);
 
   return (
     <div className="mt-4 lg:[@media(max-height:760px)]:mt-3">
