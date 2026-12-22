@@ -52,8 +52,22 @@ const BACK_LINK =
 const percent = (value, total) =>
   Number(total) > 0 ? Math.min(100, (Number(value) / Number(total)) * 100) : 0;
 
+// The places a phone number may arrive from the server.
 const phoneOf = (member) =>
-  member.phone || member.phone_number || member.user?.phone || "";
+  member.phone ||
+  member.phone_number ||
+  member.user?.phone ||
+  member.member?.phone ||
+  member.groupMember?.user?.phone ||
+  "";
+
+// True when the server sent a phone field at all (even an empty one).
+const phoneFieldSent = (member) =>
+  "phone" in member ||
+  "phone_number" in member ||
+  "phone" in (member.user || {}) ||
+  "phone" in (member.member || {}) ||
+  "phone" in (member.groupMember?.user || {});
 
 // Keeps digits and a leading + so the phone dialler accepts the number.
 const dialHref = (phone) => `tel:${String(phone).replace(/[^\d+]/g, "")}`;
@@ -86,14 +100,19 @@ function View({ groupId, view, icon, empty, children }) {
 }
 
 // A member's phone number with a call button that opens the dialler.
+// The row always shows, so it is clear when the number is missing.
 function MemberPhone({ member }) {
-  const hasField = "phone" in member || "phone_number" in member || "user" in member;
-  if (!hasField) return null;
-
   const phone = phoneOf(member);
 
   if (!phone) {
-    return <p className="text-xs text-text-muted">No phone number on file</p>;
+    return (
+      <p className="flex items-center gap-1.5 text-xs text-text-muted">
+        <Phone size={13} className="shrink-0" />
+        {phoneFieldSent(member)
+          ? "No phone number on file"
+          : "Phone number not available yet"}
+      </p>
+    );
   }
 
   return (
