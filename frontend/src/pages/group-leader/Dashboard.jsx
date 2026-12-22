@@ -57,6 +57,7 @@ const productPath = (id) => `/group-leader/products/${id}`;
 
 // Which group tab each kind of action belongs to.
 const TAB_FOR = {
+  pay_own_share: "payments",
   unpaid_members: "members",
   find_replacement: "withdrawals",
   replacement_overdue: "withdrawals",
@@ -484,6 +485,9 @@ function GroupCard({ group, wide }) {
   const paid = Number(group.money?.net_confirmed || 0);
   const due = Number(group.money?.amount_due || 0);
   const product = group.product || {};
+  // A request still waiting for Admin's price has no payments to show yet.
+  const approval = group.approval_status || "approved";
+  const waiting = approval !== "approved";
 
   return (
     <Link
@@ -509,10 +513,25 @@ function GroupCard({ group, wide }) {
           </p>
         </div>
         <span className="shrink-0">
-          <StatusPill status={group.status} />
+          {waiting ? (
+            <StatusPill
+              status={approval === "pending" ? "pending" : "rejected"}
+              label={approval === "pending" ? "Awaiting approval" : "Declined"}
+            />
+          ) : (
+            <StatusPill status={group.status} />
+          )}
         </span>
       </div>
 
+      {waiting ? (
+        <p className="mt-4 text-sm leading-5 text-text-muted">
+          {approval === "pending"
+            ? "Admin will set this group's price and open it to members."
+            : group.approval_note || "Admin declined this request."}
+        </p>
+      ) : (
+      <>
       <div className="mt-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-medium text-text-muted">Paid</p>
@@ -541,6 +560,8 @@ function GroupCard({ group, wide }) {
           <ChevronRight size={14} />
         </span>
       </div>
+      </>
+      )}
     </Link>
   );
 }
@@ -548,7 +569,7 @@ function GroupCard({ group, wide }) {
 // Shortcuts for the desktop side column.
 function QuickActions({ own, className = "" }) {
   const actions = [
-    { label: "New group", icon: Plus, to: "/group-leader/browse" },
+    { label: "Request a group", icon: Plus, to: "/group-leader/browse" },
     { label: "Orders", icon: FileText, to: `${own}/orders` },
     { label: "Deliveries", icon: Truck, to: `${own}/deliveries` },
     { label: "Withdraw", icon: Undo2, to: `${own}/withdrawals` },
@@ -667,7 +688,12 @@ export default function GroupLeaderDashboard() {
     { label: "Groups joined", value: stats.groups_joined ?? 0, icon: ShoppingBag, tone: "blue" },
     { label: "Members", value: stats.total_members ?? 0, icon: Users, tone: "purple" },
     { label: "Open", value: stats.active_groups ?? 0, icon: Activity, tone: "green" },
-    { label: "In review", value: stats.awaiting_review ?? 0, icon: Hourglass, tone: "amber" },
+    {
+      label: "Waiting on Admin",
+      value: (stats.awaiting_review ?? 0) + (stats.awaiting_approval ?? 0),
+      icon: Hourglass,
+      tone: "amber",
+    },
     {
       label: "Need attention",
       value: stats.needing_attention ?? 0,

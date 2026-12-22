@@ -21,6 +21,12 @@ const groupLeaderService = {
   acceptTerms: (groupId, version) =>
     data(api.post(`${base}/groups/${groupId}/terms/accept`, { version })),
 
+  getRequests: () => data(api.get(`${base}/requests`)),
+  approveRequest: (groupId, decision) =>
+    data(api.post(`${base}/requests/${groupId}/approve`, decision)),
+  rejectRequest: (groupId, note) =>
+    data(api.post(`${base}/requests/${groupId}/reject`, { note })),
+
   createGroup: (group) => data(api.post("/purchasing-groups", group)),
 };
 

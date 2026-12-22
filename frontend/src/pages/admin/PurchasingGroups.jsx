@@ -23,6 +23,7 @@ import reviewService from "../../services/reviewService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
 import Dropdown from "../../components/ui/Dropdown";
+import GroupRequests from "../../components/admin/GroupRequests";
 
 const PAGE_SIZE = 8;
 
@@ -859,6 +860,9 @@ export default function PurchasingGroups() {
           icon={CheckCircle2}
         />
       </div>
+
+      {/* Requests from group leaders, waiting for Admin's price */}
+      <GroupRequests onDecided={loadGroups} />
 
       {/* Table section */}
       <section className="space-y-5 rounded-2xl border border-line bg-cream p-4 shadow-sm sm:p-6">

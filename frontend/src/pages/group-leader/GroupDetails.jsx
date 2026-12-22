@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, History, Package, Undo2, Users } from "lucide-react";
+import { ArrowLeft, History, Package, Undo2, Users, Wallet } from "lucide-react";
 
 import memberService from "../../services/memberService";
 import groupLeaderService from "../../services/groupLeaderService";
 import { useToast } from "../../context/ToastContext";
+import { useAuth } from "../../context/AuthContext";
 import useLoad from "../../components/group-leader/useLoad";
 import GroupTerms from "../../components/group-leader/GroupTerms";
 import MemberGroupDetails from "../member/MemberGroupDetails";
@@ -22,7 +23,7 @@ import {
   RowGroup,
   StatusPill,
 } from "../../components/member/ui";
-import { Chip, ChipRow, secondaryButtonClass } from "../../components/member/controls";
+import { Chip, ChipRow, primaryButtonClass, secondaryButtonClass } from "../../components/member/controls";
 import { formatDate, money, titleCase } from "../../utils/memberFormat";
 
 const TABS = [
@@ -63,6 +64,45 @@ function View({ groupId, view, icon, empty, children }) {
   if (!data) return <ErrorBanner message={error} onRetry={reload} />;
   if (data.length === 0) return <EmptyState icon={icon} title={empty} message="It will appear here." />;
   return children(data);
+}
+
+// The leader is a buyer too: this is where they pay for their own place, through
+// the same Paystack payment page every member uses.
+function YourPayment({ me, group }) {
+  const { user } = useAuth();
+  const base = user?.role === "group_leader" ? "/group-leader" : "/member";
+  const money_ = me.money;
+  const owing = Number(money_.outstanding) > 0;
+  const canPay = owing && group.status === "open" && me.status === "active";
+
+  return (
+    <Card className="space-y-3 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-extrabold text-text">Your own place</p>
+          <p className="text-xs text-text-muted">
+            You are a member of this group and pay for {me.quantity} unit(s) like everyone else.
+          </p>
+        </div>
+        <Pill tone={owing ? "amber" : "green"}>{owing ? "Payment due" : "Paid"}</Pill>
+      </div>
+      <ProgressBar
+        confirmed={percent(money_.net_confirmed, money_.amount_due)}
+        pending={percent(money_.pending_payments, money_.amount_due)}
+        label="Your payments"
+      />
+      <p className="text-xs text-text-muted">
+        {money(money_.net_confirmed)} confirmed of {money(money_.amount_due)}
+        {Number(money_.pending_payments) > 0 && ` · ${money(money_.pending_payments)} awaiting confirmation`}
+      </p>
+      {canPay && (
+        <Link to={`${base}/contributions?membership_id=${me.membership_id}`} className={`w-full ${primaryButtonClass}`}>
+          <Wallet size={17} />
+          Pay my share
+        </Link>
+      )}
+    </Card>
+  );
 }
 
 function Invite({ groupId, withdrawalId }) {
@@ -106,21 +146,48 @@ function Invite({ groupId, withdrawalId }) {
   );
 }
 
-function LeaderGroup({ id, details, onChanged }) {
+function LeaderGroup({ id, overview, details, onChanged }) {
   const [params, setParams] = useSearchParams();
   const tab = TABS.some(([key]) => key === params.get("tab")) ? params.get("tab") : "overview";
-  const { data, error, loading, reload } = useLoad(() => groupLeaderService.getGroup(id), id);
+  const refresh = onChanged;
+  const data = overview;
 
-  const refresh = () => {
-    reload();
-    onChanged();
-  };
-
-  if (loading) return <Skeleton className="h-72 w-full rounded-2xl" />;
-  if (!data) return <ErrorBanner message={error} onRetry={reload} />;
-
-  const { group, actions } = data;
+  const { group, actions, me } = data;
   const { money: totals } = group;
+
+  // Until Admin sets the price and approves, there is nothing to run yet.
+  if (group.approval_status !== "approved") {
+    const declined = group.approval_status === "rejected";
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Link to="/group-leader/groups" className="inline-flex items-center gap-2 text-sm font-semibold text-text-muted">
+          <ArrowLeft size={18} />
+          My groups
+        </Link>
+        <div className="flex items-start justify-between gap-3">
+          <PageHeading title={group.name} subtitle={group.product?.name} />
+          <Pill tone={declined ? "red" : "amber"}>{declined ? "Declined" : "Awaiting approval"}</Pill>
+        </div>
+        <Card className="space-y-2 p-4">
+          <p className="text-sm font-bold text-text">
+            {declined ? "Admin declined this request." : "Admin is reviewing your request."}
+          </p>
+          <p className="text-sm text-text-muted">
+            {declined
+              ? group.approval_note || "No reason was given."
+              : "Admin will set this group's price and approve it. Members can join once it is approved, and you will be added as the first member so you can make your own payment."}
+          </p>
+        </Card>
+        <Facts
+          rows={[
+            ["Product", group.product?.name || "-"],
+            ["Target members (including you)", group.target_quantity],
+            ["Payment deadline", group.payment_deadline ? formatDate(group.payment_deadline) : "None"],
+          ]}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -148,6 +215,7 @@ function LeaderGroup({ id, details, onChanged }) {
               {action.message}
             </p>
           ))}
+          {me && <YourPayment me={me} group={group} />}
           <Card className="space-y-2 p-4">
             <p className="text-sm font-bold text-text">
               {group.reserved_quantity} of {group.target_quantity} units taken
@@ -196,6 +264,7 @@ function LeaderGroup({ id, details, onChanged }) {
 
       {tab === "payments" && (
         <>
+          {me && <YourPayment me={me} group={group} />}
           <Facts
             rows={[
               ["Amount due", money(totals.amount_due)],
@@ -290,11 +359,43 @@ function LeaderGroup({ id, details, onChanged }) {
 // The leader of a group manages it; anyone else gets the ordinary member view.
 export default function LeaderGroupDetails() {
   const { id } = useParams();
-  const { data, error, loading, reload } = useLoad(() => memberService.getGroupDetails(id), id);
+  const [state, setState] = useState({ mode: "loading" });
 
-  if (loading) return <Skeleton className="h-72 w-full rounded-2xl" />;
-  if (!data) return <ErrorBanner message={error} onRetry={reload} />;
-  if (!data.viewer.is_leader) return <MemberGroupDetails key={id} id={id} />;
+  const load = useCallback(async () => {
+    try {
+      const overview = (await groupLeaderService.getGroup(id)).data;
+      let details = null;
 
-  return <LeaderGroup key={id} id={id} details={data} onChanged={reload} />;
+      // The member-style details (actions, review, withdrawal reports) exist once the group is approved.
+      if (overview.group.approval_status === "approved") {
+        try {
+          details = (await memberService.getGroupDetails(id)).data;
+        } catch {
+          details = null;
+        }
+      }
+      setState({ mode: "leader", overview, details });
+    } catch (error) {
+      const status = error.response?.status;
+      setState(
+        status === 403 || status === 404
+          ? { mode: "member" }
+          : {
+              mode: "error",
+              message: error.response?.data?.message || "Unable to load this group.",
+            }
+      );
+    }
+  }, [id]);
+
+  useEffect(() => {
+    setState({ mode: "loading" });
+    load();
+  }, [load]);
+
+  if (state.mode === "loading") return <Skeleton className="h-72 w-full rounded-2xl" />;
+  if (state.mode === "error") return <ErrorBanner message={state.message} onRetry={load} />;
+  if (state.mode === "member") return <MemberGroupDetails key={id} id={id} />;
+
+  return <LeaderGroup key={id} id={id} overview={state.overview} details={state.details} onChanged={load} />;
 }

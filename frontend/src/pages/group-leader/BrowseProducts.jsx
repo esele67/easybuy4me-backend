@@ -54,14 +54,8 @@ function ProductCard({ product }) {
             <span className="text-[11px] text-text-muted">/ {product.unit}</span>
           </p>
 
-          <p
-            className={`mt-1 text-[11px] font-semibold leading-snug ${
-              product.group_price ? "text-green-700" : "text-text-muted"
-            }`}
-          >
-            {product.group_price
-              ? `${money(product.group_price)} in a group`
-              : "Group price not set"}
+          <p className="mt-1 text-[11px] font-semibold leading-snug text-text-muted">
+            Admin sets the group price
           </p>
         </div>
       </Link>
@@ -77,7 +71,7 @@ function ProductCard({ product }) {
           to={`/group-leader/create?product=${product.id}`}
           className={`${primaryButtonClass} !h-10 !px-2 !text-[13px] sm:flex-1`}
         >
-          Create group
+          Request group
         </Link>
       </div>
     </article>

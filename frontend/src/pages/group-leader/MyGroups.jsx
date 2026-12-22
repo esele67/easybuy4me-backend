@@ -52,7 +52,7 @@ export default function LeaderMyGroups() {
         action={
           <Link to="/group-leader/browse" className={primaryButtonClass}>
             <Plus size={17} />
-            New group
+            Request a group
           </Link>
         }
       />
@@ -81,7 +81,7 @@ export default function LeaderMyGroups() {
           <EmptyState
             icon={Users}
             title="No groups yet"
-            message="Create a group from a product."
+            message="Request a group from a product."
             action={{ label: "Browse products", to: "/group-leader/browse" }}
           />
         ) : (
@@ -92,12 +92,27 @@ export default function LeaderMyGroups() {
                 to={`/group-leader/groups/${group.id}`}
                 leading={thumb(group.product, group.name)}
                 title={group.name}
-                subtitle={`${group.reserved_quantity}/${group.target_quantity} units · ${money(
-                  group.money.outstanding
-                )} outstanding${
-                  group.review_status ? ` · review ${group.review_status}` : ""
-                }`}
-                trailing={<StatusPill status={group.status} />}
+                subtitle={
+                  group.approval_status === "pending"
+                    ? "Waiting for Admin approval"
+                    : group.approval_status === "rejected"
+                      ? "Request declined"
+                      : `${group.reserved_quantity}/${group.target_quantity} units · ${money(
+                          group.money.outstanding
+                        )} outstanding${
+                          group.review_status ? ` · review ${group.review_status}` : ""
+                        }`
+                }
+                trailing={
+                  group.approval_status === "approved" ? (
+                    <StatusPill status={group.status} />
+                  ) : (
+                    <StatusPill
+                      status={group.approval_status === "pending" ? "pending" : "rejected"}
+                      label={group.approval_status === "pending" ? "Awaiting approval" : "Declined"}
+                    />
+                  )
+                }
               />
             ))}
           </RowGroup>

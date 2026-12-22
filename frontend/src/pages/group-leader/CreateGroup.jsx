@@ -29,7 +29,6 @@ function CreateForm({ product, rules }) {
   const [form, setForm] = useState({
     name: "",
     description: "",
-    bulk_price: "",
     target_quantity: rules.min_target_quantity || "",
     max_units_per_member: 1,
     contribution_mode: rules.contribution_modes[0],
@@ -39,17 +38,12 @@ function CreateForm({ product, rules }) {
     payment_deadline: "",
     withdrawals_allowed: true,
     withdrawal_cutoff_date: "",
-    replacement_period_days: rules.min_replacement_days ?? 7,
-    penalty_amount: 0,
     expected_delivery_date: "",
     terms_text: "",
   });
 
   const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }));
   const scheduled = form.contribution_mode === "scheduled";
-  const price = product.group_price ?? form.bulk_price;
-  const blocked = !product.group_price && rules.require_group_price;
-  const penalties = [...new Set([0, ...rules.penalty_options])];
 
   const submit = async (event) => {
     event.preventDefault();
@@ -58,15 +52,13 @@ function CreateForm({ product, rules }) {
       const response = await groupLeaderService.createGroup({
         ...form,
         product_id: product.id,
-        bulk_price: product.group_price ? undefined : Number(form.bulk_price),
-        penalty_amount: Number(form.penalty_amount),
         installment_amount: scheduled ? Number(form.installment_amount) : null,
         installment_frequency: scheduled ? form.installment_frequency : null,
         schedule_start_date: scheduled ? form.schedule_start_date : null,
         withdrawal_cutoff_date: (form.withdrawals_allowed && form.withdrawal_cutoff_date) || null,
         expected_delivery_date: form.expected_delivery_date || null,
       });
-      showToast("Group created.", "success");
+      showToast("Request sent. You will be told when Admin approves it.", "success");
       navigate(`/group-leader/groups/${response.data.group.id}`);
     } catch (error) {
       showToast(error.response?.data?.message || "Unable to create the group.", "error");
@@ -83,26 +75,18 @@ function CreateForm({ product, rules }) {
         <Field label="Description (optional)">
           <textarea rows={2} value={form.description} onChange={set("description")} className={input} />
         </Field>
-        {product.group_price ? (
-          <p className="rounded-xl bg-cream p-3 text-sm text-text">
-            Group price <strong>{money(product.group_price)}</strong>, set by EasyBuy4Me.
-          </p>
-        ) : (
-          <Field label="Group price per unit" hint={`Must be below ${money(product.regular_price)}.`}>
-            <input type="number" required min="1" step="0.01" value={form.bulk_price} onChange={set("bulk_price")} className={input} />
-          </Field>
-        )}
+        <p className="rounded-xl bg-cream p-3 text-sm text-text">
+          Regular price <strong>{money(product.regular_price)}</strong> per {product.unit}. Admin sets this
+          group&apos;s price when they approve your request.
+        </p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Group size (units)">
+          <Field label="Target number of members" hint="You count as one of them.">
             <input type="number" required min={rules.min_target_quantity || 1} max={rules.max_target_quantity || undefined} value={form.target_quantity} onChange={set("target_quantity")} className={input} />
           </Field>
           <Field label="Most units per member">
             <input type="number" required min="1" max={rules.max_units_per_member || undefined} value={form.max_units_per_member} onChange={set("max_units_per_member")} className={input} />
           </Field>
         </div>
-        {price > 0 && form.target_quantity > 0 && (
-          <p className="text-sm text-text-muted">Expected group value: {money(Number(price) * Number(form.target_quantity))}</p>
-        )}
       </Card>
 
       <Card className="space-y-4 p-4">
@@ -151,25 +135,18 @@ function CreateForm({ product, rules }) {
               <input type="date" value={form.withdrawal_cutoff_date} onChange={set("withdrawal_cutoff_date")} className={input} />
             </Field>
           )}
-          <Field label="Days to find a replacement">
-            <input type="number" required min={rules.min_replacement_days ?? 0} max={rules.max_replacement_days ?? 365} value={form.replacement_period_days} onChange={set("replacement_period_days")} className={input} />
-          </Field>
-          <Field label="Withdrawal penalty" hint="Applies only after the whole group has paid.">
-            <select value={form.penalty_amount} onChange={set("penalty_amount")} className={input}>
-              {penalties.map((amount) => (
-                <option key={amount} value={amount}>{amount ? money(amount) : "No penalty"}</option>
-              ))}
-            </select>
-          </Field>
         </div>
         <Field label="Your group's own terms (optional)" hint="Members see these before and after joining.">
           <textarea rows={4} maxLength={5000} value={form.terms_text} onChange={set("terms_text")} className={input} />
         </Field>
       </Card>
 
-      {blocked && <ErrorBanner message="An admin has not set a group price for this product yet." />}
-      <button type="submit" disabled={busy || blocked} className={`w-full ${primaryButtonClass}`}>
-        {busy ? "Creating..." : "Create group"}
+      <p className="text-sm text-text-muted">
+        Admin reviews every request. Once approved you are added as the first member, and you pay for your
+        own place like everyone else.
+      </p>
+      <button type="submit" disabled={busy} className={`w-full ${primaryButtonClass}`}>
+        {busy ? "Sending..." : "Send request to Admin"}
       </button>
     </form>
   );
@@ -190,7 +167,7 @@ export default function CreateGroup() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <PageHeading title="Create a group" subtitle={data?.product?.name} />
+      <PageHeading title="Request a group" subtitle={data?.product?.name} />
       <ErrorBanner message={error} onRetry={reload} />
       {data?.product ? (
         <CreateForm key={data.product.id} product={data.product} rules={data.rules} />

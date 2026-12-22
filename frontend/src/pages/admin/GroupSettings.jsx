@@ -12,8 +12,7 @@ const LIMITS = [
   ["min_target_quantity", "Smallest group (units)"],
   ["max_target_quantity", "Largest group (units)"],
   ["max_units_per_member", "Most units per member"],
-  ["min_replacement_days", "Shortest replacement period (days)"],
-  ["max_replacement_days", "Longest replacement period (days)"],
+  ["min_replacement_days", "Starting replacement period when approving (days)"],
 ];
 const MODES = ["flexible", "scheduled", "suggested"];
 
@@ -33,7 +32,6 @@ function RulesForm({ rules }) {
   const save = useSave(showToast);
   const [form, setForm] = useState({
     ...rules,
-    penalty_options: rules.penalty_options.join(", "),
   });
 
   const submit = (event) => {
@@ -46,8 +44,6 @@ function RulesForm({ rules }) {
         groupLeaderService.saveRules({
           ...limits,
           contribution_modes: form.contribution_modes,
-          penalty_options: form.penalty_options.split(",").filter((v) => v.trim() !== "").map(Number),
-          require_group_price: form.require_group_price,
           leader_can_approve_group: form.leader_can_approve_group,
         }),
       "Rules saved."
@@ -65,7 +61,7 @@ function RulesForm({ rules }) {
   return (
     <form onSubmit={submit} className={card}>
       <h2 className="text-xl font-extrabold text-text">Rules for new groups</h2>
-      <p className="text-sm text-text-muted">Leave a limit empty for no limit.</p>
+      <p className="text-sm text-text-muted">Leave a limit empty for no limit. Replacement period and penalty are set per group when you approve it.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {LIMITS.map(([key, label]) => (
           <label key={key} className="text-sm font-semibold text-text">
@@ -73,10 +69,6 @@ function RulesForm({ rules }) {
             <input type="number" min="0" value={form[key] ?? ""} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className={input} />
           </label>
         ))}
-        <label className="text-sm font-semibold text-text">
-          Penalty amounts leaders may choose (₦, comma separated)
-          <input value={form.penalty_options} onChange={(e) => setForm((f) => ({ ...f, penalty_options: e.target.value }))} className={input} />
-        </label>
       </div>
       <fieldset className="flex flex-wrap gap-4 text-sm text-text">
         <legend className="mb-2 font-semibold">Payment arrangements allowed</legend>
@@ -88,7 +80,6 @@ function RulesForm({ rules }) {
         ))}
       </fieldset>
       {[
-        ["require_group_price", "Only allow groups for products with an admin group price"],
         ["leader_can_approve_group", "Let leaders approve their own group's review"],
       ].map(([key, label]) => (
         <label key={key} className="flex items-center gap-2 text-sm text-text">
@@ -135,7 +126,10 @@ export default function GroupSettings() {
       {(rules.error || products.error) && <p className="text-sm text-danger">{rules.error || products.error}</p>}
       {rules.data && <RulesForm rules={rules.data} />}
       <section className={card}>
-        <h2 className="text-xl font-extrabold text-text">Group prices</h2>
+        <h2 className="text-xl font-extrabold text-text">Suggested group prices</h2>
+        <p className="text-sm text-text-muted">
+          Each group gets its own price when you approve it under Purchasing Groups, so two groups for the same
+          product can differ. A price saved here only pre-fills that form.</p>
         {(products.data || []).map((product) => (
           <PriceRow key={product.id} product={product} />
         ))}

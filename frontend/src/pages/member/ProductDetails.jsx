@@ -888,7 +888,7 @@ export default function ProductDetails() {
             className={`w-full ${secondaryButtonClass}`}
           >
             <Plus size={18} />
-            Start your own group for this product
+            Request your own group for this product
           </Link>
         )}
 
