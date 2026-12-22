@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import groupLeaderService from "../../services/groupLeaderService";
 import { useToast } from "../../context/ToastContext";
+import { useCelebration } from "../../context/CelebrationContext";
 import useLoad from "../../components/group-leader/useLoad";
 import Skeleton from "../../components/ui/Skeleton";
 import { Card, ErrorBanner, PageHeading } from "../../components/member/ui";
@@ -25,6 +26,7 @@ function Field({ label, hint, children }) {
 function CreateForm({ product, rules }) {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { celebrate } = useCelebration();
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -58,8 +60,16 @@ function CreateForm({ product, rules }) {
         withdrawal_cutoff_date: (form.withdrawals_allowed && form.withdrawal_cutoff_date) || null,
         expected_delivery_date: form.expected_delivery_date || null,
       });
-      showToast("Request sent. You will be told when Admin approves it.", "success");
-      navigate(`/group-leader/groups/${response.data.group.id}`);
+
+      const created = response.data.group;
+      const groupPage = `/group-leader/groups/${created.id}`;
+
+      // Land on the new group, with the congratulations on top of it.
+      navigate(groupPage);
+      celebrate("group_created", {
+        groupName: created.name || form.name,
+        actionTo: groupPage,
+      });
     } catch (error) {
       showToast(error.response?.data?.message || "Unable to create the group.", "error");
       setBusy(false);

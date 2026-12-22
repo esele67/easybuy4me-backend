@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, History, Package, Undo2, Users, Wallet } from "lucide-react";
+import {
+  ArrowLeft,
+  History,
+  Package,
+  Phone,
+  Undo2,
+  Users,
+  Wallet,
+} from "lucide-react";
 
 import memberService from "../../services/memberService";
 import groupLeaderService from "../../services/groupLeaderService";
@@ -36,8 +44,19 @@ const TABS = [
   ["activity", "Activity"],
 ];
 
+// The back link inside the page is for desktop only. On phones the app bar
+// already has a back button.
+const BACK_LINK =
+  "hidden items-center gap-2 text-sm font-semibold text-text-muted lg:inline-flex";
+
 const percent = (value, total) =>
   Number(total) > 0 ? Math.min(100, (Number(value) / Number(total)) * 100) : 0;
+
+const phoneOf = (member) =>
+  member.phone || member.phone_number || member.user?.phone || "";
+
+// Keeps digits and a leading + so the phone dialler accepts the number.
+const dialHref = (phone) => `tel:${String(phone).replace(/[^\d+]/g, "")}`;
 
 function Facts({ rows }) {
   return (
@@ -64,6 +83,32 @@ function View({ groupId, view, icon, empty, children }) {
   if (!data) return <ErrorBanner message={error} onRetry={reload} />;
   if (data.length === 0) return <EmptyState icon={icon} title={empty} message="It will appear here." />;
   return children(data);
+}
+
+// A member's phone number with a call button that opens the dialler.
+function MemberPhone({ member }) {
+  const hasField = "phone" in member || "phone_number" in member || "user" in member;
+  if (!hasField) return null;
+
+  const phone = phoneOf(member);
+
+  if (!phone) {
+    return <p className="text-xs text-text-muted">No phone number on file</p>;
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="min-w-0 truncate text-sm font-semibold text-text">{phone}</span>
+      <a
+        href={dialHref(phone)}
+        aria-label={`Call ${member.full_name}`}
+        title={`Call ${member.full_name}`}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blush text-primary-dark transition active:scale-90"
+      >
+        <Phone size={16} />
+      </a>
+    </div>
+  );
 }
 
 // The leader is a buyer too: this is where they pay for their own place, through
@@ -160,7 +205,7 @@ function LeaderGroup({ id, overview, details, onChanged }) {
     const declined = group.approval_status === "rejected";
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <Link to="/group-leader/groups" className="inline-flex items-center gap-2 text-sm font-semibold text-text-muted">
+        <Link to="/group-leader/groups" className={BACK_LINK}>
           <ArrowLeft size={18} />
           My groups
         </Link>
@@ -191,7 +236,7 @@ function LeaderGroup({ id, overview, details, onChanged }) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <Link to="/group-leader/groups" className="inline-flex items-center gap-2 text-sm font-semibold text-text-muted">
+      <Link to="/group-leader/groups" className={BACK_LINK}>
         <ArrowLeft size={18} />
         My groups
       </Link>
@@ -245,11 +290,17 @@ function LeaderGroup({ id, overview, details, onChanged }) {
           {(members) => (
             <RowGroup>
               {members.map((member) => (
-                <div key={member.id} className="space-y-2 p-4">
+                <div
+                  key={member.id}
+                  className="-mx-4 space-y-2 border-b border-line/70 px-4 py-3.5 last:border-b-0"
+                >
                   <div className="flex justify-between gap-3">
                     <p className="text-sm font-bold text-text">{member.full_name}</p>
                     <StatusPill status={member.status} />
                   </div>
+
+                  <MemberPhone member={member} />
+
                   <p className="text-xs text-text-muted">
                     {member.quantity} unit(s) · {money(member.money.net_confirmed)} paid · {money(member.money.outstanding)} outstanding
                     {Number(member.money.pending_payments) > 0 && ` · ${money(member.money.pending_payments)} pending`}
@@ -320,7 +371,10 @@ function LeaderGroup({ id, overview, details, onChanged }) {
           {(orders) => (
             <RowGroup>
               {orders.map((order) => (
-                <div key={order.id} className="flex justify-between gap-3 p-4">
+                <div
+                  key={order.id}
+                  className="-mx-4 flex justify-between gap-3 border-b border-line/70 px-4 py-3.5 last:border-b-0"
+                >
                   <div>
                     <p className="text-sm font-bold text-text">{order.member_name || "Group order"}</p>
                     <p className="text-xs text-text-muted">
@@ -343,7 +397,10 @@ function LeaderGroup({ id, overview, details, onChanged }) {
           {(events) => (
             <RowGroup>
               {events.map((event, index) => (
-                <div key={`${event.at}-${index}`} className="p-4">
+                <div
+                  key={`${event.at}-${index}`}
+                  className="-mx-4 border-b border-line/70 px-4 py-3.5 last:border-b-0"
+                >
                   <p className="text-sm text-text">{event.message}</p>
                   <p className="text-xs text-text-muted">{formatDate(event.at)}</p>
                 </div>

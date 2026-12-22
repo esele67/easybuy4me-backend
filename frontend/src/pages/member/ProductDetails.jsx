@@ -342,7 +342,7 @@ function DetailsSkeleton() {
 }
 
 // What a member sees on a group they have already joined.
-function JoinedPanel({ standing, product }) {
+function JoinedPanel({ standing, product, base }) {
   const { membership, state, due, confirmed, pending, submitted } = standing;
   const settled = state === "paid" || state === "submitted";
 
@@ -373,7 +373,7 @@ function JoinedPanel({ standing, product }) {
       </div>
 
       <Link
-        to={`/member/contributions?membership_id=${membership.id}`}
+        to={`${base}/contributions?membership_id=${membership.id}`}
         className={`mt-4 w-full ${
           settled ? secondaryButtonClass : primaryButtonClass
         }`}
@@ -390,6 +390,7 @@ function GroupCard({
   group,
   product,
   standing,
+  base,
   onJoin,
   onReplacementJoined,
 }) {
@@ -470,7 +471,7 @@ function GroupCard({
       </div>
 
       {standing ? (
-        <JoinedPanel standing={standing} product={product} />
+        <JoinedPanel standing={standing} product={product} base={base} />
       ) : (
         <div className="mt-5 space-y-4 border-t border-line pt-4">
           {/* Only for this group, and only when a place is open in it. */}
@@ -616,6 +617,8 @@ function JoinSheet({ group, product, joining, onClose, onConfirm }) {
 export default function ProductDetails() {
   const { id } = useParams();
   const inLeaderArea = useLocation().pathname.startsWith("/group-leader");
+  // Payments and browsing live under the area the person is currently in.
+  const base = inLeaderArea ? "/group-leader" : "/member";
   const { showToast } = useToast();
   const { celebrate } = useCelebration();
   const groupsRef = useRef(null);
@@ -711,15 +714,23 @@ export default function ProductDetails() {
       const response = await memberService.joinGroup(group.id, quantity, termsVersion);
       setJoinTarget(null);
 
-      if (isFirstGroup) {
-        const membershipId =
-          response?.data?.membership?.id ?? response?.data?.id ?? null;
+      const membershipId =
+        response?.data?.membership?.id ?? response?.data?.id ?? null;
 
+      const paymentsPage = membershipId
+        ? `${base}/contributions?membership_id=${membershipId}`
+        : `${base}/contributions`;
+
+      if (isFirstGroup) {
         celebrate("first_group", {
           groupName: group.name,
-          actionTo: membershipId
-            ? `/member/contributions?membership_id=${membershipId}`
-            : "/member/contributions",
+          actionTo: paymentsPage,
+        });
+      } else if (inLeaderArea) {
+        // Group leaders get the congratulations every time they join a group.
+        celebrate("group_joined", {
+          groupName: group.name,
+          actionTo: paymentsPage,
         });
       } else {
         showToast(`You have successfully joined "${group.name}".`, "success");
@@ -752,7 +763,7 @@ export default function ProductDetails() {
 
   const backLink = (
     <Link
-      to="/member/browse"
+      to={`${base}/browse`}
       className="mb-4 hidden items-center gap-2 text-sm font-semibold text-text-muted transition hover:text-primary lg:inline-flex"
     >
       <ArrowLeft size={18} />
@@ -913,6 +924,7 @@ export default function ProductDetails() {
                     group={group}
                     product={product}
                     standing={byGroupId.get(String(group.id)) || null}
+                    base={base}
                     onJoin={setJoinTarget}
                     onReplacementJoined={() =>
                       Promise.all([

@@ -166,6 +166,48 @@ function FirstGroupScene() {
   );
 }
 
+// A new group badge with a "+" and buyers gathering around it.
+function GroupCreatedScene() {
+  return (
+    <SceneFrame label="A new group badge with buyers gathering around it">
+      <g className="cm-spin">
+        <circle cx="120" cy="68" r="58" fill="none" stroke={MAROON} strokeWidth="2" strokeDasharray="3 9" strokeLinecap="round" opacity="0.5" />
+      </g>
+      <circle className="cm-ring" cx="120" cy="68" r="40" fill="none" stroke={MAROON} strokeWidth="2" />
+
+      <g className="cm-pop">
+        <circle cx="120" cy="68" r="40" fill={MAROON} />
+
+        {/* three buyers inside the badge */}
+        <circle cx="98" cy="62" r="6.5" fill={CREAM} opacity="0.7" />
+        <path d="M86 88 q12 -17 24 0 z" fill={CREAM} opacity="0.7" />
+        <circle cx="142" cy="62" r="6.5" fill={CREAM} opacity="0.7" />
+        <path d="M130 88 q12 -17 24 0 z" fill={CREAM} opacity="0.7" />
+        <circle cx="120" cy="56" r="8.5" fill={CREAM} />
+        <path d="M104 90 q16 -23 32 0 z" fill={CREAM} />
+
+        {/* gold "+" badge */}
+        <circle cx="158" cy="34" r="14" fill={GOLD} stroke={CREAM} strokeWidth="3" />
+        <path className="cm-draw" d="M151.5 34 h13 M158 27.5 v13" fill="none" stroke={MAROON} strokeWidth="3.4" strokeLinecap="round" />
+      </g>
+
+      <g className="cm-float">
+        <rect x="64" y="128" width="112" height="26" rx="13" fill={GOLD} stroke={MAROON} strokeWidth="2" />
+        <text x="120" y="145.5" textAnchor="middle" fontSize="12" fontWeight="800" fill={MAROON} fontFamily="inherit" letterSpacing="1">
+          NEW GROUP
+        </text>
+      </g>
+
+      <Person x={36} y={150} delay="0.2s" />
+      <Person x={204} y={150} delay="0.5s" />
+
+      <Sparkle x={40} y={52} delay="0s" size={7} color={GOLD} />
+      <Sparkle x={204} y={96} delay="0.6s" size={6} />
+      <Sparkle x={56} y={104} delay="1.2s" size={5} color={GOLD} />
+    </SceneFrame>
+  );
+}
+
 function PaymentScene() {
   return (
     <SceneFrame label="Coins dropping into a wallet">
@@ -272,6 +314,8 @@ function WithdrawalScene() {
 
 const SCENES = {
   first_group: FirstGroupScene,
+  group_joined: FirstGroupScene,
+  group_created: GroupCreatedScene,
   first_payment: PaymentScene,
   payment: PaymentScene,
   fully_paid: FullyPaidScene,
@@ -298,6 +342,33 @@ function getContent(type, data, name) {
       ],
       action: "Make my first contribution",
       to: data.actionTo || "/member/contributions",
+    },
+    group_joined: {
+      eyebrow: "You're in",
+      title: `Congratulations, ${who}!`,
+      heading: `You've joined ${group}`,
+      message:
+        "Buying together unlocks a better price. Pay your share to secure your place in the group.",
+      steps: [
+        "Pay your share to secure your place",
+        "The group fills up and the order is placed",
+        "Your goods are delivered to you",
+      ],
+      action: "Make a payment",
+      to: data.actionTo || "/member/contributions",
+    },
+    group_created: {
+      eyebrow: "Group request sent",
+      title: `Congratulations, ${who}!`,
+      heading: "Your group request is in",
+      message: `${group} has been sent to Admin for approval. Once it is approved, buyers can join and you will be added as the first member.`,
+      steps: [
+        "Admin sets the group price and approves it",
+        "Invite buyers to join your group",
+        "The group fills up and the order is placed",
+      ],
+      action: "View my group",
+      to: data.actionTo || "/group-leader/groups",
     },
     first_payment: {
       eyebrow: "First payment",
