@@ -1,15 +1,21 @@
+// pages/group-leader/Dashboard.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Activity,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Crown,
   FileText,
+  Hourglass,
   Plus,
   Search,
   ShoppingBag,
   Truck,
   Undo2,
+  Users,
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
@@ -30,7 +36,7 @@ import {
   Card,
   ErrorBanner,
   IconTile,
-  ListRow,
+  ProductPhoto,
   ProgressBar,
   RowGroup,
   SectionHeader,
@@ -44,6 +50,10 @@ import {
 import { firstNameOf, formatDate, money } from "../../utils/memberFormat";
 
 const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
+
+// Where a product opens. Change this one line if your product page for
+// group leaders lives at a different path.
+const productPath = (id) => `/group-leader/products/${id}`;
 
 // Which group tab each kind of action belongs to.
 const TAB_FOR = {
@@ -304,6 +314,94 @@ function CategoryGrid({ categories }) {
   );
 }
 
+// The whole product picture is shown (object-contain), never cropped.
+function PopularCard({ product }) {
+  return (
+    <Link
+      to={productPath(product.id)}
+      className={`flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white transition active:scale-[0.98] ${CARD}`}
+    >
+      <ProductPhoto
+        src={product.image_url}
+        alt={product.name}
+        fit="contain"
+        className="aspect-[4/3] w-full rounded-none"
+      />
+
+      <div className="flex flex-1 flex-col p-3">
+        <p className="line-clamp-2 min-h-10 text-[13px] font-bold leading-5 text-text">
+          {product.name}
+        </p>
+        {product.category && (
+          <p className="mt-0.5 truncate text-[11px] text-text-muted">
+            {product.category}
+          </p>
+        )}
+
+        <p className="mt-2 text-[11px] text-text-muted">Regular price</p>
+        <p className="text-lg font-extrabold leading-tight text-text">
+          {money(product.regular_price)}
+          <span className="text-[11px] font-medium text-text-muted">
+            {" "}
+            / {product.unit}
+          </span>
+        </p>
+      </div>
+    </Link>
+  );
+}
+
+// One line in the To do list. The message wraps (up to two lines) instead of
+// being cut off.
+function TodoRow({ to, icon: Icon, tone, title, subtitle }) {
+  const body = (
+    <>
+      <IconTile icon={Icon} tone={tone} size="h-11 w-11" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-semibold text-text">{title}</p>
+        <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-text-muted">
+          {subtitle}
+        </p>
+      </div>
+      {to && <ChevronRight size={18} className="shrink-0 text-gray-300" />}
+    </>
+  );
+
+  const base =
+    "-mx-4 flex min-h-14 w-[calc(100%+2rem)] items-center gap-3 border-b border-line/70 px-4 py-3 last:border-b-0";
+
+  return to ? (
+    <Link
+      to={to}
+      className={`${base} text-left transition-colors [-webkit-tap-highlight-color:transparent] active:bg-black/5`}
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className={base}>{body}</div>
+  );
+}
+
+// One number with a coloured icon, a clear label, and a red highlight when
+// something needs attention.
+function StatTile({ label, value, icon: Icon, tone, alert }) {
+  const hot = alert && Number(value) > 0;
+
+  return (
+    <div
+      className={`min-w-0 rounded-2xl p-4 ${CARD} ${
+        hot ? "bg-red-50" : "bg-white"
+      }`}
+    >
+      <IconTile icon={Icon} tone={hot ? "red" : tone} size="h-10 w-10" />
+      <p className="mt-3 text-[28px] font-extrabold leading-none tracking-tight text-text">
+        {value}
+      </p>
+      <p className="mt-1.5 text-xs font-semibold text-text-muted">{label}</p>
+    </div>
+  );
+}
+
 // A purchase the leader has joined. With a single purchase the card spans the
 // full width; with several they swipe sideways and the next one peeks in.
 function PurchaseCard({ standing, wide, own }) {
@@ -320,7 +418,7 @@ function PurchaseCard({ standing, wide, own }) {
   return (
     <Link
       to={to}
-      className={`flex shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] lg:w-auto ${CARD} ${
+      className={`flex min-w-0 shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] lg:w-auto ${CARD} ${
         wide ? "w-full" : "w-[84%] max-w-[19rem]"
       }`}
     >
@@ -379,8 +477,10 @@ function PurchaseCard({ standing, wide, own }) {
   );
 }
 
-// A group the leader runs: product, how much has been paid, units filled.
-function GroupCard({ group }) {
+// A group the leader runs. Built exactly like the purchase card above, so the
+// two look the same and behave the same: full width when alone, swipeable and
+// never wider than the screen when there are several.
+function GroupCard({ group, wide }) {
   const paid = Number(group.money?.net_confirmed || 0);
   const due = Number(group.money?.amount_due || 0);
   const product = group.product || {};
@@ -388,7 +488,9 @@ function GroupCard({ group }) {
   return (
     <Link
       to={`/group-leader/groups/${group.id}`}
-      className={`flex flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] ${CARD}`}
+      className={`flex min-w-0 shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] lg:w-auto ${CARD} ${
+        wide ? "w-full" : "w-[84%] max-w-[19rem]"
+      }`}
     >
       <div className="flex items-start gap-3">
         <ProductThumb
@@ -399,14 +501,16 @@ function GroupCard({ group }) {
           size="h-12 w-12"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-bold text-text">
+          <p className="line-clamp-2 text-[15px] font-bold leading-5 text-text">
             {group.name}
           </p>
           <p className="truncate text-xs text-text-muted">
             {product.name || "Purchasing group"}
           </p>
         </div>
-        <StatusPill status={group.status} />
+        <span className="shrink-0">
+          <StatusPill status={group.status} />
+        </span>
       </div>
 
       <div className="mt-4 flex items-end justify-between gap-3">
@@ -474,6 +578,11 @@ function QuickActions({ own, className = "" }) {
 // Phones: swipe sideways. Desktop: a normal grid.
 const carouselClass =
   "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-2 lg:overflow-visible lg:px-0 xl:grid-cols-3 [&::-webkit-scrollbar]:hidden";
+
+// One card fills the row; several become a swipeable row. The single-card
+// grid has an explicit column, so a long name can never push it off screen.
+const listClass = (count) =>
+  count === 1 ? "grid grid-cols-1 gap-3 lg:grid-cols-2" : carouselClass;
 
 export default function GroupLeaderDashboard() {
   const { user } = useAuth();
@@ -553,13 +662,19 @@ export default function GroupLeaderDashboard() {
   const name = firstNameOf(user, "Leader");
   const hasGroups = groups.length > 0 || Number(stats.groups_led || 0) > 0;
 
-  const counts = [
-    ["Groups you lead", stats.groups_led ?? 0],
-    ["Groups joined", stats.groups_joined ?? 0],
-    ["Members", stats.total_members ?? 0],
-    ["Open", stats.active_groups ?? 0],
-    ["In review", stats.awaiting_review ?? 0],
-    ["Need attention", stats.needing_attention ?? 0],
+  const tiles = [
+    { label: "Groups you lead", value: stats.groups_led ?? 0, icon: Crown, tone: "brand" },
+    { label: "Groups joined", value: stats.groups_joined ?? 0, icon: ShoppingBag, tone: "blue" },
+    { label: "Members", value: stats.total_members ?? 0, icon: Users, tone: "purple" },
+    { label: "Open", value: stats.active_groups ?? 0, icon: Activity, tone: "green" },
+    { label: "In review", value: stats.awaiting_review ?? 0, icon: Hourglass, tone: "amber" },
+    {
+      label: "Need attention",
+      value: stats.needing_attention ?? 0,
+      icon: AlertTriangle,
+      tone: "red",
+      alert: true,
+    },
   ];
 
   return (
@@ -590,6 +705,64 @@ export default function GroupLeaderDashboard() {
             <CategoryGrid categories={categories} />
           )}
 
+          {products.length > 0 && (
+            <section>
+              <SectionHeader
+                title="Popular products"
+                to="/group-leader/browse"
+                linkLabel="Browse"
+              />
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
+                {products.slice(0, 8).map((product) => (
+                  <PopularCard key={product.id} product={product} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {hasGroups && (
+            <section>
+              <SectionHeader title="To do" />
+              <RowGroup>
+                {actions.length === 0 ? (
+                  <TodoRow
+                    icon={CheckCircle2}
+                    tone="green"
+                    title="You're all caught up"
+                    subtitle="Nothing needs your attention right now."
+                  />
+                ) : (
+                  actions.map((action) => (
+                    <TodoRow
+                      key={`${action.group_id}-${action.type}-${action.message}`}
+                      to={`/group-leader/groups/${action.group_id}?tab=${
+                        TAB_FOR[action.type] || "overview"
+                      }`}
+                      icon={AlertCircle}
+                      tone="red"
+                      title={action.group_name}
+                      subtitle={action.message}
+                    />
+                  ))
+                )}
+              </RowGroup>
+            </section>
+          )}
+
+          {hasGroups && (
+            <section>
+              <SectionHeader
+                title="Overview"
+                subtitle="Your groups at a glance"
+              />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {tiles.map((tile) => (
+                  <StatTile key={tile.label} {...tile} />
+                ))}
+              </div>
+            </section>
+          )}
+
           {joined.length > 0 && (
             <section>
               <SectionHeader
@@ -599,13 +772,7 @@ export default function GroupLeaderDashboard() {
                 }`}
                 to="/group-leader/groups?tab=joined"
               />
-              <div
-                className={
-                  joined.length === 1
-                    ? "grid grid-cols-1 gap-3 lg:grid-cols-2"
-                    : carouselClass
-                }
-              >
+              <div className={listClass(joined.length)}>
                 {joined.slice(0, 6).map((entry) => (
                   <PurchaseCard
                     key={entry.membership.id}
@@ -618,34 +785,6 @@ export default function GroupLeaderDashboard() {
             </section>
           )}
 
-          {hasGroups && (
-            <section>
-              <SectionHeader title="To do" />
-              <RowGroup>
-                {actions.length === 0 ? (
-                  <ListRow
-                    icon={CheckCircle2}
-                    title="You're all caught up"
-                    subtitle="Nothing needs your attention right now."
-                    chevron={false}
-                  />
-                ) : (
-                  actions.map((action) => (
-                    <ListRow
-                      key={`${action.group_id}-${action.type}-${action.message}`}
-                      to={`/group-leader/groups/${action.group_id}?tab=${
-                        TAB_FOR[action.type] || "overview"
-                      }`}
-                      leading={<IconTile icon={AlertCircle} tone="red" />}
-                      title={action.group_name}
-                      subtitle={action.message}
-                    />
-                  ))
-                )}
-              </RowGroup>
-            </section>
-          )}
-
           {groups.length > 0 && (
             <section>
               <SectionHeader
@@ -655,9 +794,13 @@ export default function GroupLeaderDashboard() {
                 } you lead`}
                 to="/group-leader/groups"
               />
-              <div className="grid gap-3 lg:grid-cols-2">
+              <div className={listClass(groups.length)}>
                 {groups.slice(0, 6).map((group) => (
-                  <GroupCard key={group.id} group={group} />
+                  <GroupCard
+                    key={group.id}
+                    group={group}
+                    wide={groups.length === 1}
+                  />
                 ))}
               </div>
             </section>
@@ -666,19 +809,6 @@ export default function GroupLeaderDashboard() {
 
         <aside className="mt-6 min-w-0 space-y-6 lg:mt-0">
           <QuickActions own={own} className="hidden lg:block" />
-
-          {hasGroups && (
-            <Card className="grid grid-cols-3 gap-y-4 p-4 text-center">
-              {counts.map(([label, value]) => (
-                <div key={label}>
-                  <p className="text-2xl font-extrabold text-text">{value}</p>
-                  <p className="text-[11px] font-semibold text-text-muted">
-                    {label}
-                  </p>
-                </div>
-              ))}
-            </Card>
-          )}
 
           <Card className="p-4">
             <p className="text-sm font-extrabold text-text">
