@@ -54,7 +54,7 @@ function RefundRow({ refund, onDone }) {
           <option value="other">Other</option>
         </select>
         <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80}
-          placeholder="Reference (optional)" className={input} />
+          placeholder="Reference (required for transfer or POS)" className={input} />
         <button type="submit" disabled={busy}
           className="shrink-0 rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
           Mark as paid

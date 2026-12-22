@@ -31,6 +31,7 @@ export const replacementJoinSchema = z.object({
   terms_accepted: z.literal(true, {
     error: "You must accept the group terms to join as a replacement.",
   }),
+  terms_version: z.coerce.number().int().positive().optional(),
 });
 
 export const extendReplacementSchema = z.object({

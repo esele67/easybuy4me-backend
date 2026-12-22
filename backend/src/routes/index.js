@@ -13,6 +13,7 @@ import uploadRoutes from "../modules/uploads/routes/upload.routes.js";
 import dashboardRoutes from "../modules/dashboard/routes/dashboard.routes.js";
 import resolutionRoutes from "../modules/withdrawals/routes/resolution.routes.js";
 import notificationRoutes from "../modules/notifications/routes/notification.routes.js";
+import groupLeaderRoutes from "../modules/group-leader/routes/group-leader.routes.js";
 
 const router = Router();
 
@@ -38,5 +39,6 @@ router.use("/uploads", uploadRoutes);
 router.use("/dashboard", dashboardRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/withdrawal-resolutions", resolutionRoutes);
+router.use("/group-leader", groupLeaderRoutes);
 
 export default router;

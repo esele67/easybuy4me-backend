@@ -19,7 +19,10 @@ export const createPurchasingGroupSchema = z.object({
 
   product_id: z.coerce.number().int().positive(),
 
-  bulk_price: priceSchema,
+  // Ignored when the admin has set a group price for the product.
+  bulk_price: priceSchema.optional(),
+  penalty_amount: z.coerce.number().min(0).default(0),
+  terms_text: z.string().trim().max(5000).optional().nullable(),
   target_quantity: z.coerce.number().int().positive(),
 
   max_units_per_member: z.coerce.number()

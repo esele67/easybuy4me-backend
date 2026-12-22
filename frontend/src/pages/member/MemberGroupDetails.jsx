@@ -30,6 +30,7 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "../../components/member/controls";
+import GroupTerms from "../../components/group-leader/GroupTerms";
 import { money, titleCase } from "../../utils/memberFormat";
 
 const PAYMENT = {
@@ -614,6 +615,14 @@ export default function MemberGroupDetails({ id }) {
             </dl>
           </Card>
         </section>
+
+        {me && <GroupTerms groupId={group.id} />}
+
+        {viewer.is_leader && (
+          <Link to={`/group-leader/groups/${group.id}`} className={`w-full ${primaryButtonClass}`}>
+            Manage this group
+          </Link>
+        )}
 
         <GroupActions data={data} onDone={() => load({ silent: true })} />
 

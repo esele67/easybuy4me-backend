@@ -132,11 +132,12 @@ export const getReplacementVacancies = asyncHandler(async (req, res) => {
 export const joinAsReplacement = asyncHandler(async (req, res) => {
   const { id } = validate(withdrawalIdSchema, req.params);
 
-  validate(replacementJoinSchema, req.body);
+  const { terms_version } = validate(replacementJoinSchema, req.body);
 
   const result = await withdrawalService.joinAsReplacement(
     id,
-    req.user
+    req.user,
+    terms_version
   );
 
   // Runs only after the replacement transaction has committed. The old

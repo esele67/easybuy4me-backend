@@ -13,6 +13,9 @@ import {
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
+import { checkRules } from "../../group-leader/services/calculations.js";
+import { findGroupPrice, getRules } from "../../group-leader/services/rules.service.js";
+import { currentTerms } from "../../group-leader/services/terms.service.js";
 
 const adminRoles = ["admin", "super_admin"];
 
@@ -27,8 +30,20 @@ export async function createPurchasingGroup(data, currentUser) {
     throw new ApiError(404, "Active product not found.");
   }
 
+  const rules = await getRules();
+  const adminPrice = await findGroupPrice(product.id);
+
+  if (adminPrice === null && (rules.require_group_price || data.bulk_price === undefined)) {
+    throw new ApiError(400, "This product does not have a group price yet.");
+  }
+
+  if (!adminRoles.includes(currentUser.role)) {
+    const problem = checkRules(data, rules);
+    if (problem) throw new ApiError(400, problem);
+  }
+
   const regularPrice = new Decimal(product.regular_price);
-  const bulkPrice = new Decimal(data.bulk_price);
+  const bulkPrice = new Decimal(adminPrice ?? data.bulk_price);
 
   if (bulkPrice.greaterThanOrEqualTo(regularPrice)) {
     throw new ApiError(
@@ -37,42 +52,50 @@ export async function createPurchasingGroup(data, currentUser) {
     );
   }
 
-  const group = await PurchasingGroup.create({
-    name: data.name,
-    description: data.description || null,
+  const group = await sequelize.transaction(async (transaction) => {
+    const created = await PurchasingGroup.create({
+      name: data.name,
+      description: data.description || null,
 
-    product_id: product.id,
-    cooperative_id: null,
-    leader_id: currentUser.id,
+      product_id: product.id,
+      cooperative_id: null,
+      leader_id: currentUser.id,
 
-    status: "open",
+      status: "open",
 
-    regular_price: regularPrice.toFixed(2),
-    bulk_price: bulkPrice.toFixed(2),
+      regular_price: regularPrice.toFixed(2),
+      bulk_price: bulkPrice.toFixed(2),
 
-    target_quantity: data.target_quantity,
-    max_units_per_member: data.max_units_per_member,
+      target_quantity: data.target_quantity,
+      max_units_per_member: data.max_units_per_member,
 
-    visibility: "everyone",
-    join_policy: "everyone",
+      visibility: "everyone",
+      join_policy: "everyone",
 
-    contribution_mode: data.contribution_mode,
+      contribution_mode: data.contribution_mode,
 
-    installment_amount: data.installment_amount || null,
-    installment_frequency: data.installment_frequency || null,
-    schedule_start_date: data.schedule_start_date || null,
+      installment_amount: data.installment_amount || null,
+      installment_frequency: data.installment_frequency || null,
+      schedule_start_date: data.schedule_start_date || null,
 
-    payment_deadline: data.payment_deadline || null,
+      payment_deadline: data.payment_deadline || null,
 
-    withdrawals_allowed: data.withdrawals_allowed,
-    withdrawal_cutoff_date: data.withdrawal_cutoff_date || null,
+      withdrawals_allowed: data.withdrawals_allowed,
+      withdrawal_cutoff_date: data.withdrawal_cutoff_date || null,
 
-    penalty_amount: "0.00",
-    platform_penalty_percent: "0.00",
+      penalty_amount: new Decimal(data.penalty_amount || 0).toFixed(2),
+      terms_text: data.terms_text || null,
+      platform_penalty_percent: "0.00",
 
-    replacement_period_days: data.replacement_period_days,
+      replacement_period_days: data.replacement_period_days,
 
-    expected_delivery_date: data.expected_delivery_date || null,
+      expected_delivery_date: data.expected_delivery_date || null,
+    }, { transaction });
+
+    // Reload so stored defaults and formats are what gets saved as version 1.
+    await created.reload({ transaction });
+    await currentTerms(created, transaction);
+    return created;
   });
 
   return getPurchasingGroup(group.id);

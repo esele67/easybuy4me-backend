@@ -15,6 +15,11 @@ import { WithdrawalResolution } from "../../../models/withdrawalResolution.js";
 
 import ApiError from "../../../utils/ApiError.js";
 import { finances } from "./resolution.service.js";
+import {
+  assertCurrentVersion,
+  currentTerms,
+  recordAcceptance,
+} from "../../group-leader/services/terms.service.js";
 
 export async function requestWithdrawal(membershipId, reason, currentUser) {
   return sequelize.transaction(async (transaction) => {
@@ -455,7 +460,8 @@ export async function listReplacementVacancies(currentUser, { product_id, group_
 
 export async function joinAsReplacement(
   withdrawalId,
-  currentUser
+  currentUser,
+  termsVersion
 ) {
   return sequelize.transaction(async (transaction) => {
     const withdrawal = await WithdrawalRequest.findByPk(
@@ -475,6 +481,17 @@ export async function joinAsReplacement(
         400,
         "This withdrawal is not currently awaiting a replacement."
       );
+    }
+
+    // Checked under the withdrawal lock, which a leader's report also takes,
+    // so a place cannot be taken while the admin is settling it.
+    const settling = await WithdrawalResolution.findOne({
+      where: { withdrawal_request_id: withdrawal.id, status: BLOCKING_RESOLUTIONS },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (settling) {
+      throw new ApiError(409, "This place is being settled and is not available.");
     }
 
     if (withdrawal.replacement_member_id) {
@@ -649,6 +666,10 @@ export async function joinAsReplacement(
       },
       { transaction }
     );
+
+    const terms = await currentTerms(group, transaction);
+    assertCurrentVersion(terms, termsVersion);
+    await recordAcceptance(terms, currentUser.id, transaction);
 
     // The replacement takes over the original member's units.
     const replacementMembership = await GroupMember.create(

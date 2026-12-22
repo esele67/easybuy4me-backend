@@ -8,6 +8,7 @@ import {
 import { GroupReview } from "../../../models/groupReview.js";
 import ApiError from "../../../utils/ApiError.js";
 import { getNetPaid } from "../../group-members/services/payment-summary.js";
+import { getRules } from "../../group-leader/services/rules.service.js";
 
 const latestReview = (groupId, transaction) =>
   GroupReview.findOne({ where: { group_id: groupId }, order: [["id", "DESC"]], transaction });
@@ -113,6 +114,10 @@ export async function reviewGroup(groupId, decision, note, user) {
     }
 
     if (decision === "approve") {
+      const isAdmin = ["admin", "super_admin"].includes(user.role);
+      if (!isAdmin && !(await getRules(transaction)).leader_can_approve_group) {
+        throw new ApiError(403, "Only an admin can approve this group.");
+      }
       const problem = await findProblem(group, transaction);
       if (problem) throw new ApiError(400, `Cannot approve. ${problem}`);
     } else {

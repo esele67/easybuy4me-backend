@@ -9,6 +9,11 @@ import {
 } from "../../../models/index.js";
 
 import ApiError from "../../../utils/ApiError.js";
+import {
+  assertCurrentVersion,
+  currentTerms,
+  recordAcceptance,
+} from "../../group-leader/services/terms.service.js";
 
 export async function joinGroup(groupId, data, currentUser) {
   return sequelize.transaction(async (transaction) => {
@@ -83,6 +88,10 @@ export async function joinGroup(groupId, data, currentUser) {
     const amountDue = new Decimal(group.bulk_price)
       .mul(data.quantity)
       .toFixed(2);
+
+    const terms = await currentTerms(group, transaction);
+    assertCurrentVersion(terms, data.terms_version);
+    await recordAcceptance(terms, currentUser.id, transaction);
 
     const membership = await GroupMember.create(
       {

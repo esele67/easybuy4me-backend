@@ -35,12 +35,14 @@ const memberService = {
     return response.data;
   },
 
-  joinGroup: async (groupId, quantity) => {
+  // termsVersion is the version of the group terms the member just read.
+  joinGroup: async (groupId, quantity, termsVersion) => {
     const response = await api.post(
       `/group-members/groups/${groupId}/join`,
       {
         quantity,
         terms_accepted: true,
+        ...(termsVersion && { terms_version: termsVersion }),
       }
     );
     standingCache.clear();

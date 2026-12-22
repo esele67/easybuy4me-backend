@@ -1,6 +1,6 @@
 // pages/member/ProductDetails.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   CalendarDays,
@@ -8,6 +8,7 @@ import {
   Clock,
   Loader2,
   Package,
+  Plus,
   Target,
   UserRound,
   Users,
@@ -15,6 +16,8 @@ import {
 } from "lucide-react";
 
 import memberService from "../../services/memberService";
+import groupLeaderService from "../../services/groupLeaderService";
+import { TermsList } from "../../components/group-leader/GroupTerms";
 import { useToast } from "../../context/ToastContext";
 import { useCelebration } from "../../context/CelebrationContext";
 import Modal from "../../components/ui/Modal";
@@ -492,6 +495,28 @@ function GroupCard({
 // Bottom sheet on phones, centred dialog on larger screens.
 function JoinSheet({ group, product, joining, onClose, onConfirm }) {
   const [quantity, setQuantity] = useState("1");
+  const [terms, setTerms] = useState(null);
+  const [termsError, setTermsError] = useState("");
+  const [agreed, setAgreed] = useState(false);
+
+  // The member reads the terms before joining, and the version they read is
+  // the version recorded as accepted.
+  useEffect(() => {
+    let active = true;
+
+    groupLeaderService
+      .getTerms(group.id)
+      .then((response) => active && setTerms(response.data))
+      .catch(
+        (err) =>
+          active &&
+          setTermsError(getErrorMessage(err, "The group terms could not be loaded."))
+      );
+
+    return () => {
+      active = false;
+    };
+  }, [group.id]);
 
   const maximum = Number(group.max_units_per_member);
   const limit = maximum > 0 ? maximum : Infinity;
@@ -550,10 +575,34 @@ function JoinSheet({ group, product, joining, onClose, onConfirm }) {
           </p>
         </div>
 
+        <div className="rounded-xl border border-line">
+          <p className="px-4 pt-3 text-sm font-extrabold text-text">Group terms</p>
+          {terms ? (
+            <div className="max-h-56 overflow-y-auto">
+              <TermsList terms={terms.terms} />
+            </div>
+          ) : (
+            <p className="px-4 pb-3 pt-1 text-sm text-text-muted">
+              {termsError || "Loading the terms..."}
+            </p>
+          )}
+        </div>
+
+        <label className="flex items-start gap-3 text-sm text-text">
+          <input
+            type="checkbox"
+            checked={agreed}
+            disabled={!terms}
+            onChange={(event) => setAgreed(event.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-primary-dark"
+          />
+          I have read and accept these group terms.
+        </label>
+
         <button
           type="button"
-          disabled={joining || !valid}
-          onClick={() => onConfirm(group, units)}
+          disabled={joining || !valid || !terms || !agreed}
+          onClick={() => onConfirm(group, units, terms.version)}
           className={`w-full ${primaryButtonClass}`}
         >
           {joining && <Loader2 size={17} className="animate-spin" />}
@@ -566,6 +615,7 @@ function JoinSheet({ group, product, joining, onClose, onConfirm }) {
 
 export default function ProductDetails() {
   const { id } = useParams();
+  const inLeaderArea = useLocation().pathname.startsWith("/group-leader");
   const { showToast } = useToast();
   const { celebrate } = useCelebration();
   const groupsRef = useRef(null);
@@ -644,7 +694,7 @@ export default function ProductDetails() {
     return () => cancelAnimationFrame(frame);
   }, [showGroups]);
 
-  const handleJoinGroup = async (group, quantity) => {
+  const handleJoinGroup = async (group, quantity, termsVersion) => {
     setJoining(true);
 
     try {
@@ -658,7 +708,7 @@ export default function ProductDetails() {
         isFirstGroup = false;
       }
 
-      const response = await memberService.joinGroup(group.id, quantity);
+      const response = await memberService.joinGroup(group.id, quantity, termsVersion);
       setJoinTarget(null);
 
       if (isFirstGroup) {
@@ -831,6 +881,16 @@ export default function ProductDetails() {
                 : "View groups"}
           </button>
         </div>
+
+        {inLeaderArea && (
+          <Link
+            to={`/group-leader/create?product=${product.id}`}
+            className={`w-full ${secondaryButtonClass}`}
+          >
+            <Plus size={18} />
+            Start your own group for this product
+          </Link>
+        )}
 
         {showGroups && (
           <section ref={groupsRef} className="scroll-mt-24 lg:scroll-mt-28">

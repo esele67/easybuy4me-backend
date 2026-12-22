@@ -14,6 +14,8 @@ const confirmSchema = z.object({
     .refine((value) => !Number.isNaN(Date.parse(value)), "Enter a valid payment date.")
     .optional()
     .nullable(),
+}).refine((data) => !["bank_transfer", "pos"].includes(data.method) || data.reference, {
+  message: "Enter the payment reference for this refund.",
 });
 
 const bankRequestSchema = z.object({

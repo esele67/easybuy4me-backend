@@ -4,6 +4,7 @@ import {
   Route,
   Navigate,
   Outlet,
+  useLocation,
   useParams,
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -16,6 +17,7 @@ import PublicRoute from "./routes/PublicRoute";
 
 import DashboardLayout from "./layouts/DashboardLayout";
 import MemberLayout from "./layouts/MemberLayout";
+import GroupLeaderLayout from "./layouts/GroupLeaderLayout";
 import { LoadingSpinner } from "./components/common";
 
 import Login from "./pages/auth/Login";
@@ -37,13 +39,13 @@ import Orders from "./pages/admin/Orders";
 import Deliveries from "./pages/admin/Deliveries";
 import Withdrawals from "./pages/admin/Withdrawals";
 import Reconciliation from "./pages/admin/Reconciliation";
+import GroupSettings from "./pages/admin/GroupSettings";
 
 import GroupLeaderDashboard from "./pages/group-leader/Dashboard";
-
-// Original member pages. Group Leader still uses these three, unchanged.
-import MemberOrders from "./pages/member/Orders";
-import MemberDeliveries from "./pages/member/Deliveries";
-import MemberWithdrawals from "./pages/member/Withdrawals";
+import LeaderBrowseProducts from "./pages/group-leader/BrowseProducts";
+import CreateGroup from "./pages/group-leader/CreateGroup";
+import LeaderMyGroups from "./pages/group-leader/MyGroups";
+import LeaderGroupDetails from "./pages/group-leader/GroupDetails";
 
 // Member app pages.
 import MemberDashboard from "./pages/member/Dashboard";
@@ -90,23 +92,40 @@ function OnboardingGate() {
   return <Outlet />;
 }
 
-// The account pages are shared by every role. Members get the mobile app
-// layout; everyone else keeps the existing dashboard layout.
+// The account pages are shared by every role. Members and group leaders get
+// their app layouts; admins keep the existing dashboard layout.
 function AccountLayout() {
   const { user } = useAuth();
 
-  return normalizeRole(user) === "member" ? (
-    <MemberLayout />
-  ) : (
-    <DashboardLayout />
-  );
+  const role = normalizeRole(user);
+
+  if (role === "member") return <MemberLayout />;
+  if (role === "group_leader") return <GroupLeaderLayout />;
+  return <DashboardLayout />;
 }
 
-// Members see the redesigned account page; other roles see the original.
+// Members and group leaders see the redesigned account pages.
 function ByRole({ member: MemberPage, other: OtherPage }) {
   const { user } = useAuth();
 
-  return normalizeRole(user) === "member" ? <MemberPage /> : <OtherPage />;
+  return ["member", "group_leader"].includes(normalizeRole(user)) ? (
+    <MemberPage />
+  ) : (
+    <OtherPage />
+  );
+}
+
+// Member pages link to "/member/...". For a group leader account those links
+// open the same page inside the Group Leader layout, keeping any query string
+// (a Paystack return carries its reference there).
+function MemberArea() {
+  const { user } = useAuth();
+  const { pathname, search, hash } = useLocation();
+
+  if (normalizeRole(user) !== "group_leader") return <Outlet />;
+
+  const to = pathname.replace(/^\/member/, "/group-leader");
+  return <Navigate to={`${to}${search}${hash}`} replace />;
 }
 
 // Passes the group id to the member group page and resets it between groups.
@@ -221,34 +240,45 @@ function AppRoutes() {
             <Route path="deliveries" element={<Deliveries />} />
             <Route path="withdrawals" element={<Withdrawals />} />
             <Route path="reconciliation" element={<Reconciliation />} />
+            <Route path="group-settings" element={<GroupSettings />} />
           </Route>
         </Route>
 
-        {/* Group Leader routes (unchanged) */}
-        <Route element={<ProtectedRoute allowedRoles={["group_leader"]} />}>
-          <Route path="/group-leader" element={<DashboardLayout />}>
+        {/* Group Leader routes. Members who lead a group can use them too:
+            the backend decides what they may see from the group's leader_id. */}
+        <Route element={<ProtectedRoute allowedRoles={["group_leader", "member"]} />}>
+          <Route path="/group-leader" element={<GroupLeaderLayout />}>
             <Route path="dashboard" element={<GroupLeaderDashboard />} />
-            <Route path="groups/:id" element={<GroupDetails />} />
-            <Route path="orders" element={<MemberOrders />} />
-            <Route path="deliveries" element={<MemberDeliveries />} />
-            <Route path="withdrawals" element={<MemberWithdrawals />} />
-          </Route>
-        </Route>
-
-        {/* Member routes */}
-        <Route element={<ProtectedRoute allowedRoles={["member"]} />}>
-          <Route path="/member" element={<MemberLayout />}>
-            <Route path="dashboard" element={<MemberDashboard />} />
-            <Route path="browse" element={<BrowseProducts />} />
+            <Route path="browse" element={<LeaderBrowseProducts />} />
+            <Route path="create" element={<CreateGroup />} />
             <Route path="products/:id" element={<ProductDetails />} />
-            <Route path="groups" element={<MyGroups />} />
-            <Route path="groups/:id" element={<MemberGroupRoute />} />
+            <Route path="groups" element={<LeaderMyGroups />} />
+            <Route path="groups/:id" element={<LeaderGroupDetails />} />
             <Route path="contributions" element={<MemberContributions />} />
             <Route path="orders" element={<MyOrders />} />
             <Route path="deliveries" element={<MyDeliveries />} />
             <Route path="withdrawals" element={<MyWithdrawals />} />
             <Route path="notifications" element={<MemberNotifications />} />
             <Route path="more" element={<MemberMore />} />
+          </Route>
+        </Route>
+
+        {/* Member routes */}
+        <Route element={<ProtectedRoute allowedRoles={["member", "group_leader"]} />}>
+          <Route element={<MemberArea />}>
+            <Route path="/member" element={<MemberLayout />}>
+              <Route path="dashboard" element={<MemberDashboard />} />
+              <Route path="browse" element={<BrowseProducts />} />
+              <Route path="products/:id" element={<ProductDetails />} />
+              <Route path="groups" element={<MyGroups />} />
+              <Route path="groups/:id" element={<MemberGroupRoute />} />
+              <Route path="contributions" element={<MemberContributions />} />
+              <Route path="orders" element={<MyOrders />} />
+              <Route path="deliveries" element={<MyDeliveries />} />
+              <Route path="withdrawals" element={<MyWithdrawals />} />
+              <Route path="notifications" element={<MemberNotifications />} />
+              <Route path="more" element={<MemberMore />} />
+            </Route>
           </Route>
         </Route>
       </Route>

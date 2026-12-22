@@ -345,6 +345,10 @@ export const PurchasingGroup = sequelize.define("PurchasingGroup", {
     type: DataTypes.DATEONLY,
     allowNull: true
   },
+  terms_text: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
   cancellation_reason: {
     type: DataTypes.STRING(500),
     allowNull: true
