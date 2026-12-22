@@ -1,4 +1,3 @@
-// pages/member/More.jsx
 import { Link, useOutletContext } from "react-router-dom";
 import {
   Bell,
@@ -20,11 +19,11 @@ import {
   Pill,
   RowGroup,
 } from "../../components/member/ui";
-import { canManageBank } from "../../utils/account";
+import { canManageBank, normalizeRole } from "../../utils/account";
 
 function GroupLabel({ children }) {
   return (
-    <h2 className="mb-2 mt-7 px-1 text-[13px] font-semibold text-text-muted">
+    <h2 className="mb-2 mt-6 px-1 text-xs font-extrabold uppercase tracking-wider text-text-muted">
       {children}
     </h2>
   );
@@ -35,31 +34,35 @@ export default function More() {
   const { unread = 0 } = useOutletContext() || {};
   const initial = user?.full_name?.trim()?.charAt(0)?.toUpperCase() || "U";
 
+  // Group leaders keep their orders, deliveries and withdrawals under their own area.
+  const isLeader = normalizeRole(user?.role) === "group_leader";
+  const base = isLeader ? "/group-leader" : "/member";
+
   return (
     <div className="mx-auto w-full max-w-xl">
       <Link
         to="/account/profile"
         className="flex items-center gap-4 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition active:bg-black/5"
       >
-        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-dark text-2xl font-extrabold text-white">
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-dark text-xl font-extrabold text-white">
           {initial}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-extrabold text-text">
-            {user?.full_name || "Member"}
+          <p className="truncate text-base font-extrabold text-text">
+            {user?.full_name || (isLeader ? "Group leader" : "Member")}
           </p>
           <p className="truncate text-sm text-text-muted">{user?.email}</p>
           <p className="mt-0.5 text-xs font-bold text-primary-dark">
             View and edit profile
           </p>
         </div>
-        <ChevronRight size={20} className="shrink-0 text-gray-300" />
+        <ChevronRight size={20} className="shrink-0 text-text-muted" />
       </Link>
 
       <GroupLabel>Activity</GroupLabel>
       <RowGroup>
         <ListRow
-          to="/member/notifications"
+          to={`${base}/notifications`}
           leading={<IconTile icon={Bell} />}
           title="Notifications"
           subtitle="Updates about your groups"
@@ -70,19 +73,19 @@ export default function More() {
           }
         />
         <ListRow
-          to="/member/orders"
+          to={`${base}/orders`}
           leading={<IconTile icon={FileText} />}
           title="Orders"
           subtitle="Your placed orders"
         />
         <ListRow
-          to="/member/deliveries"
+          to={`${base}/deliveries`}
           leading={<IconTile icon={Truck} />}
           title="Deliveries"
           subtitle="Track and choose delivery"
         />
         <ListRow
-          to="/member/withdrawals"
+          to={`${base}/withdrawals`}
           leading={<IconTile icon={Undo2} />}
           title="Withdrawals and refunds"
           subtitle="Leave a group, follow a refund"
@@ -115,8 +118,8 @@ export default function More() {
 
       <InstallCard />
 
-      <div className="mt-7">
-        <LogoutButton className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-[15px] font-bold text-red-600 shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition active:bg-black/5" />
+      <div className="mt-6">
+        <LogoutButton className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-primary-dark shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition active:bg-black/5" />
       </div>
 
       <p className="mt-6 text-center text-xs text-text-muted">

@@ -14,7 +14,8 @@ import {
 // - 24px icons, ~50px bar plus the safe area
 // - active = filled icon + brand colour; inactive = outline + neutral grey
 // - translucent bar with a hairline top border, no pill or heavy shadow
-export function BottomNav({ unread = 0 }) {
+// `tabs` lets the Group Leader reuse the same bar with its own destinations.
+export function BottomNav({ unread = 0, tabs = MEMBER_TABS }) {
   const { pathname } = useLocation();
 
   return (
@@ -23,7 +24,7 @@ export function BottomNav({ unread = 0 }) {
       className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
     >
       <ul className="mx-auto grid h-[52px] max-w-xl grid-cols-5">
-        {MEMBER_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const active = matchesPath(pathname, tab.match);
           const Icon = tab.icon;
 
@@ -96,7 +97,12 @@ function SideLink({ to, icon: Icon, label, active, badge = 0 }) {
   );
 }
 
-export function MemberSidebar({ unread = 0 }) {
+export function MemberSidebar({
+  unread = 0,
+  tabs = MEMBER_TABS,
+  secondary = SIDEBAR_SECONDARY,
+  roleLabel = "Member",
+}) {
   const { user } = useAuth();
   const { pathname } = useLocation();
   const initial = user?.full_name?.trim()?.charAt(0)?.toUpperCase() || "U";
@@ -121,22 +127,24 @@ export function MemberSidebar({ unread = 0 }) {
         className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-4 [scrollbar-width:none]"
       >
         <div className="space-y-1">
-          {MEMBER_TABS.filter((tab) => tab.key !== "me").map((tab) => (
-            <SideLink
-              key={tab.key}
-              to={tab.to}
-              icon={tab.icon}
-              label={tab.long || tab.label}
-              active={matchesPath(pathname, tab.match)}
-            />
-          ))}
+          {tabs
+            .filter((tab) => tab.key !== "me")
+            .map((tab) => (
+              <SideLink
+                key={tab.key}
+                to={tab.to}
+                icon={tab.icon}
+                label={tab.long || tab.label}
+                active={matchesPath(pathname, tab.match)}
+              />
+            ))}
         </div>
 
         <div className="space-y-1">
           <p className="px-4 pb-1 text-[11px] font-bold uppercase tracking-wider text-white/45">
             Activity
           </p>
-          {SIDEBAR_SECONDARY.map((item) => (
+          {secondary.map((item) => (
             <SideLink
               key={item.to}
               to={item.to}
@@ -165,9 +173,9 @@ export function MemberSidebar({ unread = 0 }) {
 
         <div className="min-w-0 flex-1" title={user?.email}>
           <p className="truncate text-sm font-bold">
-            {user?.full_name || "Member"}
+            {user?.full_name || roleLabel}
           </p>
-          <p className="truncate text-xs text-white/60">Member</p>
+          <p className="truncate text-xs text-white/60">{roleLabel}</p>
         </div>
 
         <LogoutButton
