@@ -2,123 +2,127 @@ import {
   Bell,
   FileText,
   Home,
-  Store,
+  ShoppingBag,
   Truck,
   Undo2,
-  UserRound,
+  User,
   Users,
   Wallet,
 } from "lucide-react";
 
-// `own` is "/group-leader" for a leader account, "/member" for a member who
-// leads a group (their payments and orders live on the member pages).
+import { matchesPath } from "../member/memberNav";
+
+// Same five tabs as the member app. `own` is "/group-leader" for a leader
+// account, "/member" for a member who leads a group (their payments and
+// orders live on the member pages).
 export const buildLeaderTabs = (own = "/group-leader") => [
   {
     key: "home",
     label: "Home",
     long: "Dashboard",
     to: "/group-leader/dashboard",
-    icon: Home,
     match: ["/group-leader/dashboard"],
+    icon: Home,
   },
   {
     key: "browse",
     label: "Browse",
     long: "Browse products",
     to: "/group-leader/browse",
-    icon: Store,
     match: [
       "/group-leader/browse",
       "/group-leader/products",
       "/group-leader/create",
     ],
+    icon: ShoppingBag,
   },
   {
     key: "groups",
     label: "Groups",
     long: "My groups",
     to: "/group-leader/groups",
-    icon: Users,
     match: ["/group-leader/groups"],
+    icon: Users,
   },
   {
-    key: "payments",
-    label: "Payments",
-    long: "My contributions",
+    key: "wallet",
+    label: "Wallet",
+    long: "Payments",
     to: `${own}/contributions`,
-    icon: Wallet,
     match: [`${own}/contributions`],
+    icon: Wallet,
   },
   {
     key: "me",
     label: "Me",
     to: `${own}/more`,
-    icon: UserRound,
     match: [
       `${own}/more`,
-      `${own}/notifications`,
       `${own}/orders`,
       `${own}/deliveries`,
       `${own}/withdrawals`,
+      `${own}/notifications`,
       "/account",
     ],
+    icon: User,
   },
 ];
 
 // Desktop sidebar only. On phones these live inside the Me tab.
 export const buildLeaderSecondary = (own = "/group-leader") => [
+  { label: "Orders", to: `${own}/orders`, match: [`${own}/orders`], icon: FileText },
+  { label: "Deliveries", to: `${own}/deliveries`, match: [`${own}/deliveries`], icon: Truck },
+  { label: "Withdrawals", to: `${own}/withdrawals`, match: [`${own}/withdrawals`], icon: Undo2 },
   {
     label: "Notifications",
     to: `${own}/notifications`,
-    icon: Bell,
     match: [`${own}/notifications`],
+    icon: Bell,
     badge: true,
   },
-  { label: "Orders", to: `${own}/orders`, icon: FileText, match: [`${own}/orders`] },
-  { label: "Deliveries", to: `${own}/deliveries`, icon: Truck, match: [`${own}/deliveries`] },
-  { label: "Withdrawals", to: `${own}/withdrawals`, icon: Undo2, match: [`${own}/withdrawals`] },
 ];
 
-// Tells the app bar what to show: a title on the five main tabs, or a back
-// button and title on every deeper page.
+// Tells the app bar what to show: logo on Home, a large title on the other
+// main tabs, or a back arrow and title on every deeper page.
 export function getLeaderRouteMeta(pathname, own = "/group-leader") {
-  const clean = pathname.replace(/\/+$/, "") || "/";
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 
   const roots = {
-    "/group-leader/dashboard": "Home",
-    "/group-leader/browse": "Browse products",
-    "/group-leader/groups": "My groups",
-    [`${own}/contributions`]: "Payments",
-    [`${own}/more`]: "Me",
+    "/group-leader/dashboard": { title: "Home", home: true },
+    "/group-leader/browse": { title: "Browse" },
+    "/group-leader/groups": { title: "My groups" },
+    [`${own}/contributions`]: { title: "Payments" },
+    [`${own}/more`]: { title: "Me" },
   };
 
-  if (roots[clean]) {
+  const root = roots[path];
+  if (root) {
     return {
-      title: roots[clean],
+      title: root.title,
       root: true,
-      home: clean === "/group-leader/dashboard",
+      home: Boolean(root.home),
+      fallback: "/group-leader/dashboard",
     };
   }
 
-  const details = [
-    ["/group-leader/products/", "Product details", "/group-leader/browse"],
-    ["/group-leader/groups/", "Group details", "/group-leader/groups"],
-    ["/group-leader/create", "Create group", "/group-leader/browse"],
+  // [path prefix, title, where "back" goes when there is no history]
+  const inner = [
     [`${own}/notifications`, "Notifications", `${own}/more`],
-    [`${own}/orders`, "Orders", `${own}/more`],
+    [`${own}/orders`, "My orders", `${own}/more`],
     [`${own}/deliveries`, "Deliveries", `${own}/more`],
     [`${own}/withdrawals`, "Withdrawals", `${own}/more`],
-    ["/account/profile", "My profile", `${own}/more`],
-    ["/account/bank", "Bank details", `${own}/more`],
-    ["/account/security", "Security", `${own}/more`],
+    ["/group-leader/products", "Product", "/group-leader/browse"],
+    ["/group-leader/create", "New group", "/group-leader/browse"],
+    ["/group-leader/groups", "Group", "/group-leader/groups"],
+    ["/account", "My account", `${own}/more`],
   ];
 
-  const hit = details.find(([prefix]) => clean.startsWith(prefix));
+  const hit = inner.find(([base]) => matchesPath(path, [base]));
 
   return {
-    title: hit ? hit[1] : "EasyBuy4Me",
+    title: hit?.[1] || "",
     root: false,
     home: false,
-    fallback: hit ? hit[2] : "/group-leader/dashboard",
+    fallback: hit?.[2] || "/group-leader/dashboard",
   };
 }

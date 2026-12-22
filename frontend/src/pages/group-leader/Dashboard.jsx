@@ -1,25 +1,49 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, CheckCircle2, Plus } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  FileText,
+  Plus,
+  Search,
+  ShoppingBag,
+  Truck,
+  Undo2,
+} from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import groupLeaderService from "../../services/groupLeaderService";
+import useLoad from "../../components/group-leader/useLoad";
+import useMyGroupStanding, {
+  isJoinedMembership,
+} from "../../hooks/useMyGroupStanding";
+import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
-import LeaderWelcomeCard from "../../components/group-leader/LeaderWelcomeCard";
+import {
+  BuyingIllustration,
+  ILLUSTRATION_STYLES,
+} from "../../components/member/WelcomeCard";
+import { PaymentBadge } from "../../components/groups/PaymentStatus";
 import { InstallCard } from "../../components/member/PwaBanners";
 import {
   Card,
   ErrorBanner,
   IconTile,
   ListRow,
-  PageHeading,
   ProgressBar,
   RowGroup,
   SectionHeader,
+  StatusPill,
 } from "../../components/member/ui";
-import { primaryButtonClass } from "../../components/member/controls";
-import { firstNameOf, money } from "../../utils/memberFormat";
-import { markWelcomeShown, shouldShowWelcome } from "../../utils/welcomeSession";
+import { hasBeenWelcomed, markWelcomed } from "../../utils/onboarding";
+import {
+  markWelcomeShown,
+  shouldShowWelcome,
+} from "../../utils/welcomeSession";
+import { firstNameOf, formatDate, money } from "../../utils/memberFormat";
+
+const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 
 // Which group tab each kind of action belongs to.
 const TAB_FOR = {
@@ -32,6 +56,9 @@ const TAB_FOR = {
 
 const percent = (value, total) =>
   total > 0 ? Math.min(100, (value / total) * 100) : 0;
+
+const timeOf = (product) =>
+  new Date(product.createdAt || product.created_at || 0).getTime() || 0;
 
 // Finds the dashboard payload whether the service returns the bare payload,
 // the response body, or the whole response.
@@ -108,32 +135,414 @@ function useDashboard() {
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-4">
-      <Skeleton className="h-72 w-full rounded-3xl" />
+    <div className="space-y-6">
+      <Skeleton className="h-12 w-full rounded-2xl" />
+      <Skeleton className="h-44 w-full rounded-3xl" />
+      <div className="grid grid-cols-5 gap-3">
+        {Array.from({ length: 10 }, (_, index) => (
+          <Skeleton key={index} className="aspect-square w-full rounded-2xl" />
+        ))}
+      </div>
       <Skeleton className="h-40 w-full rounded-2xl" />
     </div>
   );
 }
 
-export default function GroupLeaderDashboard() {
-  const { user } = useAuth();
-  const { data, error, loading, reload } = useDashboard();
+const HERO_STYLES = `
+  @keyframes hb-float {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(-10px, 12px) scale(1.08); }
+  }
+  @keyframes hb-shine {
+    0%   { transform: translateX(-130%) skewX(-20deg); }
+    60%, 100% { transform: translateX(300%) skewX(-20deg); }
+  }
+  .hb-blob { animation: hb-float 9s ease-in-out infinite; }
+  .hb-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.4), transparent);
+    animation: hb-shine 3.4s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hb-blob, .hb-shine::after { animation: none; }
+  }
+`;
 
-  // Once per login, a leader who already has groups sees the welcome card too.
-  const [sessionWelcome] = useState(() => shouldShowWelcome(user));
+// The banner under the search bar: same design as the member dashboard.
+function HeroBanner() {
+  return (
+    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blush via-cream to-blush/50 p-5 sm:p-6">
+      <style>
+        {ILLUSTRATION_STYLES}
+        {HERO_STYLES}
+      </style>
+
+      <span className="hb-blob pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-primary/10" />
+      <span
+        className="hb-blob pointer-events-none absolute -bottom-20 left-1/4 h-40 w-40 rounded-full bg-primary/[0.07]"
+        style={{ animationDelay: "-4s" }}
+      />
+
+      <div className="relative flex items-center">
+        <div className="min-w-0 flex-1 pr-1">
+          <h1 className="text-[23px] font-extrabold leading-[1.15] tracking-tight text-text sm:text-[28px]">
+            What will your group buy?
+          </h1>
+          <p className="mt-2 text-[13px] leading-5 text-text-muted">
+            Pick a product, create a buying group and invite buyers to pay less
+            together.
+          </p>
+          <Link
+            to="/group-leader/browse"
+            className="hb-shine relative mt-4 inline-flex h-11 items-center gap-2 overflow-hidden rounded-full bg-primary-dark px-5 text-sm font-bold text-white shadow-md shadow-primary-dark/25 transition active:scale-95"
+          >
+            <ShoppingBag size={16} />
+            Browse products
+          </Link>
+        </div>
+
+        <BuyingIllustration className="-mr-1 w-[9.5rem] shrink-0 sm:w-[12rem]" />
+      </div>
+    </section>
+  );
+}
+
+// Same compact welcome as the member app, shown once right after login.
+// First time: "Welcome, Name!"  After that: "Good to have you back, Name!"
+function LeaderWelcome({ name }) {
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  const [returning, setReturning] = useState(false);
+  const checkedFor = useRef(null);
 
   useEffect(() => {
-    if (sessionWelcome) markWelcomeShown(user);
-  }, [sessionWelcome, user]);
+    if (userId == null) return;
+    if (checkedFor.current === userId) return;
 
-  if (loading || (!data && !error)) return <DashboardSkeleton />;
+    checkedFor.current = userId;
+    setReturning(hasBeenWelcomed({ id: userId }));
+    markWelcomed({ id: userId });
+  }, [userId]);
+
+  const greeting = returning ? "Good to have you back" : "Welcome";
+
+  return (
+    <section className="flex flex-col items-center px-2 pb-1 pt-2 text-center">
+      <style>{ILLUSTRATION_STYLES}</style>
+
+      <BuyingIllustration />
+
+      <h2
+        className="wc-rise mt-1 text-[22px] font-extrabold leading-tight tracking-tight text-text"
+        style={{ "--d": "0.1s" }}
+      >
+        {name ? `${greeting}, ${name}!` : `${greeting}!`}
+      </h2>
+      <p
+        className="wc-rise mt-1.5 max-w-[16rem] text-sm leading-5 text-text-muted"
+        style={{ "--d": "0.2s" }}
+      >
+        Pick a product, create a buying group and invite buyers to pay less
+        together.
+      </p>
+
+      <Link
+        to="/group-leader/browse"
+        style={{ "--d": "0.3s" }}
+        className="wc-rise wc-pulse mt-4 flex h-11 items-center justify-center gap-2 rounded-full bg-primary-dark px-7 text-sm font-bold text-white transition active:scale-[0.98] active:opacity-90"
+      >
+        <ShoppingBag size={17} />
+        Browse products
+      </Link>
+    </section>
+  );
+}
+
+// Round-cornered tiles like a shop app. Each shows the newest product in that
+// category.
+function CategoryGrid({ categories }) {
+  if (categories.length === 0) return null;
+
+  return (
+    <section>
+      <SectionHeader title="Categories" to="/group-leader/browse" />
+      <ul className="grid grid-cols-5 gap-x-2 gap-y-4">
+        {categories.map((category) => (
+          <li key={category.name}>
+            <Link
+              to={`/group-leader/browse?category=${encodeURIComponent(category.name)}`}
+              className="group flex flex-col items-center gap-1.5 text-center"
+            >
+              <span
+                className={`flex aspect-square w-full max-w-[3.75rem] items-center justify-center overflow-hidden rounded-2xl bg-[#f7f2ec] transition group-active:scale-90 ${CARD}`}
+              >
+                {category.image ? (
+                  <img
+                    src={category.image}
+                    alt=""
+                    loading="lazy"
+                    className="img-blend h-full w-full object-contain p-1.5"
+                  />
+                ) : (
+                  <span className="text-lg font-extrabold text-primary-dark">
+                    {category.name.charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </span>
+              <span className="w-full truncate text-[11px] font-medium text-text">
+                {category.name}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// A purchase the leader has joined. With a single purchase the card spans the
+// full width; with several they swipe sideways and the next one peeks in.
+function PurchaseCard({ standing, wide, own }) {
+  const { membership, due, confirmed, pending, submitted, state } = standing;
+  const group = membership.group || {};
+  const product = group.product || {};
+  const paidPercent = Math.round(percent(submitted, due));
+
+  const canViewGroup = ["active", "withdrawing"].includes(membership.status);
+  const to = canViewGroup
+    ? `/group-leader/groups/${membership.group_id ?? group.id}`
+    : `${own}/contributions?membership_id=${membership.id}`;
+
+  return (
+    <Link
+      to={to}
+      className={`flex shrink-0 snap-start flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] lg:w-auto ${CARD} ${
+        wide ? "w-full" : "w-[84%] max-w-[19rem]"
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <ProductThumb
+          product={{
+            name: product.name || group.name,
+            image: product.image_url || "",
+          }}
+          size="h-12 w-12"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 text-[15px] font-bold leading-5 text-text">
+            {product.name || group.name || "Product"}
+          </p>
+          <p className="truncate text-xs text-text-muted">
+            {group.name || "Purchasing group"} · {membership.quantity || 0}{" "}
+            unit(s)
+          </p>
+        </div>
+        <PaymentBadge state={state} />
+      </div>
+
+      <div className="mt-4 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-text-muted">Paid</p>
+          <p className="truncate text-xl font-extrabold leading-tight text-text">
+            {money(submitted)}
+          </p>
+        </div>
+        <div className="min-w-0 text-right">
+          <p className="text-[11px] font-medium text-text-muted">Total</p>
+          <p className="truncate text-sm font-bold text-text">{money(due)}</p>
+        </div>
+      </div>
+
+      <ProgressBar
+        className="mt-2.5"
+        confirmed={percent(confirmed, due)}
+        pending={percent(pending, due)}
+      />
+      <p className="mt-1.5 text-xs font-semibold text-text-muted">
+        {paidPercent}% paid
+      </p>
+
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+        <span className="truncate text-xs text-text-muted">
+          Joined {formatDate(membership.joined_at)}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-primary-dark">
+          View details
+          <ChevronRight size={14} />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+// A group the leader runs: product, how much has been paid, units filled.
+function GroupCard({ group }) {
+  const paid = Number(group.money?.net_confirmed || 0);
+  const due = Number(group.money?.amount_due || 0);
+  const product = group.product || {};
+
+  return (
+    <Link
+      to={`/group-leader/groups/${group.id}`}
+      className={`flex flex-col rounded-2xl bg-white p-4 transition active:scale-[0.99] ${CARD}`}
+    >
+      <div className="flex items-start gap-3">
+        <ProductThumb
+          product={{
+            name: product.name || group.name,
+            image: product.image_url || "",
+          }}
+          size="h-12 w-12"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] font-bold text-text">
+            {group.name}
+          </p>
+          <p className="truncate text-xs text-text-muted">
+            {product.name || "Purchasing group"}
+          </p>
+        </div>
+        <StatusPill status={group.status} />
+      </div>
+
+      <div className="mt-4 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-text-muted">Paid</p>
+          <p className="truncate text-xl font-extrabold leading-tight text-text">
+            {money(paid)}
+          </p>
+        </div>
+        <div className="min-w-0 text-right">
+          <p className="text-[11px] font-medium text-text-muted">Total due</p>
+          <p className="truncate text-sm font-bold text-text">{money(due)}</p>
+        </div>
+      </div>
+
+      <ProgressBar className="mt-2.5" confirmed={percent(paid, due)} />
+      <p className="mt-1.5 text-xs font-semibold text-text-muted">
+        {Math.round(percent(paid, due))}% paid
+      </p>
+
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+        <span className="truncate text-xs text-text-muted">
+          {group.reserved_quantity} of {group.target_quantity} units ·{" "}
+          {group.orders_placed} order(s) placed
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-primary-dark">
+          Manage
+          <ChevronRight size={14} />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+// Shortcuts for the desktop side column.
+function QuickActions({ own, className = "" }) {
+  const actions = [
+    { label: "New group", icon: Plus, to: "/group-leader/browse" },
+    { label: "Orders", icon: FileText, to: `${own}/orders` },
+    { label: "Deliveries", icon: Truck, to: `${own}/deliveries` },
+    { label: "Withdraw", icon: Undo2, to: `${own}/withdrawals` },
+  ];
+
+  return (
+    <nav aria-label="Quick actions" className={className}>
+      <ul className="grid grid-cols-4 gap-2">
+        {actions.map(({ label, icon: Icon, to }) => (
+          <li key={label}>
+            <Link
+              to={to}
+              className="group flex flex-col items-center gap-2 py-1 text-center"
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blush text-primary-dark transition group-active:scale-90">
+                <Icon size={24} />
+              </span>
+              <span className="text-xs font-semibold text-text">{label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+// Phones: swipe sideways. Desktop: a normal grid.
+const carouselClass =
+  "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-2 lg:overflow-visible lg:px-0 xl:grid-cols-3 [&::-webkit-scrollbar]:hidden";
+
+export default function GroupLeaderDashboard() {
+  const { user } = useAuth();
+  const own = user?.role === "group_leader" ? "/group-leader" : "/member";
+
+  const { data, error, loading, reload } = useDashboard();
+  const productsLoad = useLoad(() => groupLeaderService.getProducts());
+  const standing = useMyGroupStanding();
+
+  // The welcome message appears once, right after logging in.
+  const [welcomeOpen] = useState(() => shouldShowWelcome(user));
+
+  useEffect(() => {
+    markWelcomeShown(user);
+  }, [user]);
+
+  const products = useMemo(() => {
+    const raw = productsLoad.data;
+    return Array.isArray(raw) ? raw : raw?.products || [];
+  }, [productsLoad.data]);
+
+  // One tile per category, showing its newest product's picture.
+  const categories = useMemo(() => {
+    const map = new Map();
+
+    products.forEach((product) => {
+      const name = String(product.category || "").trim();
+      if (!name) return;
+
+      const entry = map.get(name) || { name, count: 0, latest: null };
+      entry.count += 1;
+
+      if (product.image_url) {
+        const newer =
+          !entry.latest ||
+          timeOf(product) > timeOf(entry.latest) ||
+          (timeOf(product) === timeOf(entry.latest) &&
+            Number(product.id) > Number(entry.latest.id));
+
+        if (newer) entry.latest = product;
+      }
+
+      map.set(name, entry);
+    });
+
+    return [...map.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+      .map((entry) => ({
+        name: entry.name,
+        image: entry.latest?.image_url || "",
+      }));
+  }, [products]);
+
+  const joined = useMemo(
+    () =>
+      standing.memberships
+        .filter(isJoinedMembership)
+        .map((membership) => standing.byMembershipId.get(String(membership.id)))
+        .filter(Boolean),
+    [standing.memberships, standing.byMembershipId]
+  );
+
+  if (loading || standing.loading || (!data && !error)) {
+    return <DashboardSkeleton />;
+  }
 
   if (!data) {
-    return (
-      <div className="space-y-4">
-        <ErrorBanner message={error} onRetry={reload} />
-      </div>
-    );
+    return <ErrorBanner message={error} onRetry={reload} />;
   }
 
   const stats = data.stats || {};
@@ -142,8 +551,7 @@ export default function GroupLeaderDashboard() {
   const mine = data.my_money || {};
 
   const name = firstNameOf(user, "Leader");
-  const hasNoGroups = groups.length === 0 && Number(stats.groups_led || 0) === 0;
-  const showWelcome = hasNoGroups || sessionWelcome;
+  const hasGroups = groups.length > 0 || Number(stats.groups_led || 0) > 0;
 
   const counts = [
     ["Groups you lead", stats.groups_led ?? 0],
@@ -154,25 +562,63 @@ export default function GroupLeaderDashboard() {
     ["Need attention", stats.needing_attention ?? 0],
   ];
 
-  const showCounts =
-    !hasNoGroups || Number(stats.groups_joined || 0) > 0;
-
   return (
     <div className="space-y-6">
-      <ErrorBanner message={error} onRetry={reload} />
-
-      <PageHeading
-        title={`Hello, ${name}`}
-        subtitle="What your groups need from you."
+      <ErrorBanner
+        message={error || standing.error}
+        onRetry={() => {
+          reload();
+          standing.refresh();
+        }}
       />
 
-      <div className="space-y-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8 lg:space-y-0">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-8 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0 space-y-6">
-          {showWelcome && (
-            <LeaderWelcomeCard name={name} hasGroups={!hasNoGroups} />
+          <Link
+            to="/group-leader/browse"
+            className={`flex h-12 items-center gap-2.5 rounded-2xl bg-white px-4 text-[15px] text-text-muted transition active:opacity-70 ${CARD}`}
+          >
+            <Search size={18} />
+            Search products
+          </Link>
+
+          {welcomeOpen ? <LeaderWelcome name={name} /> : <HeroBanner />}
+
+          {productsLoad.loading ? (
+            <Skeleton className="h-28 w-full rounded-2xl" />
+          ) : (
+            <CategoryGrid categories={categories} />
           )}
 
-          {!hasNoGroups && (
+          {joined.length > 0 && (
+            <section>
+              <SectionHeader
+                title="My purchases"
+                subtitle={`${joined.length} ${
+                  joined.length === 1 ? "group" : "groups"
+                }`}
+                to="/group-leader/groups?tab=joined"
+              />
+              <div
+                className={
+                  joined.length === 1
+                    ? "grid grid-cols-1 gap-3 lg:grid-cols-2"
+                    : carouselClass
+                }
+              >
+                {joined.slice(0, 6).map((entry) => (
+                  <PurchaseCard
+                    key={entry.membership.id}
+                    standing={entry}
+                    wide={joined.length === 1}
+                    own={own}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {hasGroups && (
             <section>
               <SectionHeader title="To do" />
               <RowGroup>
@@ -202,54 +648,26 @@ export default function GroupLeaderDashboard() {
 
           {groups.length > 0 && (
             <section>
-              <SectionHeader title="Group progress" to="/group-leader/groups" />
-              <div className="grid gap-3 xl:grid-cols-2">
-                {groups.slice(0, 6).map((group) => {
-                  const paid = Number(group.money?.net_confirmed || 0);
-                  const due = Number(group.money?.amount_due || 0);
-
-                  return (
-                    <Link
-                      key={group.id}
-                      to={`/group-leader/groups/${group.id}`}
-                    >
-                      <Card className="space-y-2 p-4 transition active:opacity-70">
-                        <p className="truncate text-sm font-extrabold text-text">
-                          {group.name}
-                        </p>
-                        <p className="text-xs text-text-muted">
-                          {group.reserved_quantity} of {group.target_quantity}{" "}
-                          units · {money(paid)} of {money(due)} paid
-                        </p>
-                        <ProgressBar
-                          confirmed={percent(paid, due)}
-                          className="!bg-gray-100"
-                        />
-                        <p className="text-xs text-text-muted">
-                          {group.orders_placed} order(s) placed,{" "}
-                          {group.orders_completed} completed
-                        </p>
-                      </Card>
-                    </Link>
-                  );
-                })}
+              <SectionHeader
+                title="Group progress"
+                subtitle={`${groups.length} ${
+                  groups.length === 1 ? "group" : "groups"
+                } you lead`}
+                to="/group-leader/groups"
+              />
+              <div className="grid gap-3 lg:grid-cols-2">
+                {groups.slice(0, 6).map((group) => (
+                  <GroupCard key={group.id} group={group} />
+                ))}
               </div>
             </section>
           )}
         </div>
 
-        <aside className="space-y-6">
-          {!hasNoGroups && (
-            <Link
-              to="/group-leader/browse"
-              className={`flex w-full ${primaryButtonClass}`}
-            >
-              <Plus size={17} />
-              Start a group
-            </Link>
-          )}
+        <aside className="mt-6 min-w-0 space-y-6 lg:mt-0">
+          <QuickActions own={own} className="hidden lg:block" />
 
-          {showCounts && (
+          {hasGroups && (
             <Card className="grid grid-cols-3 gap-y-4 p-4 text-center">
               {counts.map(([label, value]) => (
                 <div key={label}>
