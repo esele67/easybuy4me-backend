@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Crown,
   FileText,
   Hourglass,
@@ -20,6 +21,7 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import groupLeaderService from "../../services/groupLeaderService";
+import memberService from "../../services/memberService";
 import useLoad from "../../components/group-leader/useLoad";
 import useMyGroupStanding, {
   isJoinedMembership,
@@ -70,6 +72,63 @@ const percent = (value, total) =>
 
 const timeOf = (product) =>
   new Date(product.createdAt || product.created_at || 0).getTime() || 0;
+
+// Whole days from today to a date (negative = passed).
+const daysLeft = (value) => {
+  if (!value) return null;
+  const due = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(due.getTime())) return null;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((due - today) / 86400000);
+};
+
+const daysText = (days) => {
+  if (days == null) return null;
+  if (days < 0) return "Overdue";
+  if (days === 0) return "Due today";
+  return `${days} ${days === 1 ? "day" : "days"} left`;
+};
+
+// Turns an open group from the API into what the cards need, including the
+// "% off" saving against the product's regular price.
+function buildGroupCard(group, productById) {
+  const productId = group.product_id ?? group.product?.id;
+  const product = group.product || productById.get(String(productId)) || {};
+
+  const target = Number(group.target_quantity || 0);
+  const rawReserved =
+    group.reserved_quantity ??
+    group.units_reserved ??
+    group.joined_quantity ??
+    group.quantity_reserved;
+  const reserved = rawReserved == null ? null : Number(rawReserved);
+
+  const bulk = Number(group.bulk_price || 0);
+  const regular = Number(group.regular_price || product.regular_price || 0);
+
+  return {
+    id: group.id,
+    name: group.name,
+    productId,
+    productName: product.name || group.name,
+    image: product.image_url || "",
+    bulk,
+    regular,
+    saving:
+      regular > 0 && bulk > 0 && bulk < regular
+        ? Math.round(((regular - bulk) / regular) * 100)
+        : 0,
+    reserved,
+    target,
+    pct:
+      reserved != null && target > 0
+        ? Math.min(100, Math.round((reserved / target) * 100))
+        : null,
+    days: daysLeft(group.payment_deadline),
+  };
+}
 
 // Finds the dashboard payload whether the service returns the bare payload,
 // the response body, or the whole response.
@@ -315,38 +374,132 @@ function CategoryGrid({ categories }) {
   );
 }
 
-// The whole product picture is shown (object-contain), never cropped.
-function PopularCard({ product }) {
+// An open group a leader could join: the product picture, "% off", price,
+// how full it is, and a Join group button.
+function OpenGroupCard({ card }) {
+  const left = daysText(card.days);
+
+  return (
+    <Link
+      to={
+        card.productId != null
+          ? productPath(card.productId)
+          : "/group-leader/browse"
+      }
+      className={`flex w-64 shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-white transition active:scale-[0.98] lg:w-auto ${CARD}`}
+    >
+      <div className="relative">
+        <ProductPhoto
+          src={card.image}
+          alt={card.productName}
+          fit="contain"
+          className="aspect-[16/10] w-full rounded-none"
+        />
+        {card.saving > 0 && (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-green-600 px-2.5 py-1 text-[11px] font-bold text-white">
+            {card.saving}% off
+          </span>
+        )}
+        {left && (
+          <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#fff] px-2.5 py-1 text-[11px] font-bold text-[#1f1a1a]">
+            <Clock size={11} />
+            {left}
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col p-3.5">
+        <p className="truncate text-[15px] font-bold text-text">{card.name}</p>
+        <p className="truncate text-xs text-text-muted">{card.productName}</p>
+
+        <p className="mt-2 flex items-baseline gap-2">
+          <span className="text-xl font-extrabold text-text">
+            {money(card.bulk)}
+          </span>
+          {card.regular > card.bulk && (
+            <span className="text-xs text-text-muted line-through">
+              {money(card.regular)}
+            </span>
+          )}
+        </p>
+
+        {card.pct != null && (
+          <div className="mt-2.5">
+            <ProgressBar confirmed={card.pct} />
+            <div className="mt-1.5 flex justify-between text-xs font-semibold text-text-muted">
+              <span>
+                {card.reserved} of {card.target} units
+              </span>
+              <span>{card.pct}% filled</span>
+            </div>
+          </div>
+        )}
+
+        <span className="mt-3 flex h-11 items-center justify-center rounded-xl bg-primary-dark text-sm font-bold text-white">
+          Join group
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+// The whole product picture is shown (object-contain), never cropped. Shows
+// "Up to X% off" and the group price when the product has open groups.
+function PopularCard({ product, stats }) {
+  const regular = Number(product.regular_price || 0);
+
   return (
     <Link
       to={productPath(product.id)}
       className={`flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white transition active:scale-[0.98] ${CARD}`}
     >
-      <ProductPhoto
-        src={product.image_url}
-        alt={product.name}
-        fit="contain"
-        className="aspect-[4/3] w-full rounded-none"
-      />
+      <div className="relative">
+        <ProductPhoto
+          src={product.image_url}
+          alt={product.name}
+          fit="contain"
+          className="aspect-[4/3] w-full rounded-none"
+        />
+        {stats?.saving > 0 && (
+          <span className="absolute left-2 top-2 rounded-full bg-green-600 px-2.5 py-1 text-[11px] font-bold text-white">
+            Up to {stats.saving}% off
+          </span>
+        )}
+      </div>
 
       <div className="flex flex-1 flex-col p-3">
         <p className="line-clamp-2 min-h-10 text-[13px] font-bold leading-5 text-text">
           {product.name}
         </p>
-        {product.category && (
-          <p className="mt-0.5 truncate text-[11px] text-text-muted">
-            {product.category}
-          </p>
-        )}
 
-        <p className="mt-2 text-[11px] text-text-muted">Regular price</p>
-        <p className="text-lg font-extrabold leading-tight text-text">
-          {money(product.regular_price)}
-          <span className="text-[11px] font-medium text-text-muted">
-            {" "}
-            / {product.unit}
-          </span>
-        </p>
+        {stats?.minBulk > 0 ? (
+          <>
+            <p className="mt-1 text-[11px] text-text-muted">Group price from</p>
+            <p className="text-lg font-extrabold leading-tight text-text">
+              {money(stats.minBulk)}
+            </p>
+            {regular > stats.minBulk && (
+              <p className="text-xs text-text-muted line-through">
+                {money(regular)}
+              </p>
+            )}
+            <p className="mt-1 text-xs font-semibold text-primary-dark">
+              {stats.count} open {stats.count === 1 ? "group" : "groups"}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="mt-1 text-[11px] text-text-muted">Regular price</p>
+            <p className="text-lg font-extrabold leading-tight text-text">
+              {money(regular)}
+              <span className="text-[11px] font-medium text-text-muted">
+                {" "}
+                / {product.unit}
+              </span>
+            </p>
+            <p className="mt-1 text-xs text-text-muted">No open group yet</p>
+          </>
+        )}
       </div>
     </Link>
   );
@@ -531,36 +684,40 @@ function GroupCard({ group, wide }) {
             : group.approval_note || "Admin declined this request."}
         </p>
       ) : (
-      <>
-      <div className="mt-4 flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-medium text-text-muted">Paid</p>
-          <p className="truncate text-xl font-extrabold leading-tight text-text">
-            {money(paid)}
+        <>
+          <div className="mt-4 flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-text-muted">Paid</p>
+              <p className="truncate text-xl font-extrabold leading-tight text-text">
+                {money(paid)}
+              </p>
+            </div>
+            <div className="min-w-0 text-right">
+              <p className="text-[11px] font-medium text-text-muted">
+                Total due
+              </p>
+              <p className="truncate text-sm font-bold text-text">
+                {money(due)}
+              </p>
+            </div>
+          </div>
+
+          <ProgressBar className="mt-2.5" confirmed={percent(paid, due)} />
+          <p className="mt-1.5 text-xs font-semibold text-text-muted">
+            {Math.round(percent(paid, due))}% paid
           </p>
-        </div>
-        <div className="min-w-0 text-right">
-          <p className="text-[11px] font-medium text-text-muted">Total due</p>
-          <p className="truncate text-sm font-bold text-text">{money(due)}</p>
-        </div>
-      </div>
 
-      <ProgressBar className="mt-2.5" confirmed={percent(paid, due)} />
-      <p className="mt-1.5 text-xs font-semibold text-text-muted">
-        {Math.round(percent(paid, due))}% paid
-      </p>
-
-      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
-        <span className="truncate text-xs text-text-muted">
-          {group.reserved_quantity} of {group.target_quantity} units ·{" "}
-          {group.orders_placed} order(s) placed
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-primary-dark">
-          Manage
-          <ChevronRight size={14} />
-        </span>
-      </div>
-      </>
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+            <span className="truncate text-xs text-text-muted">
+              {group.reserved_quantity} of {group.target_quantity} units ·{" "}
+              {group.orders_placed} order(s) placed
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-primary-dark">
+              Manage
+              <ChevronRight size={14} />
+            </span>
+          </div>
+        </>
       )}
     </Link>
   );
@@ -613,6 +770,28 @@ export default function GroupLeaderDashboard() {
   const productsLoad = useLoad(() => groupLeaderService.getProducts());
   const standing = useMyGroupStanding();
 
+  // Open groups anyone can join (same list the member dashboard uses).
+  const [openGroups, setOpenGroups] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+
+    memberService
+      .getGroups({ status: "open", page: 1, limit: 50 })
+      .then((response) => {
+        if (!active) return;
+        const list = response?.data?.groups;
+        setOpenGroups(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        /* the section simply stays hidden if the list can't be loaded */
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // The welcome message appears once, right after logging in.
   const [welcomeOpen] = useState(() => shouldShowWelcome(user));
 
@@ -657,6 +836,72 @@ export default function GroupLeaderDashboard() {
         image: entry.latest?.image_url || "",
       }));
   }, [products]);
+
+  const productById = useMemo(
+    () => new Map(products.map((product) => [String(product.id), product])),
+    [products]
+  );
+
+  // Cheapest open group and biggest saving for each product.
+  const productStats = useMemo(() => {
+    const map = new Map();
+
+    openGroups.forEach((group) => {
+      const card = buildGroupCard(group, productById);
+      if (card.productId == null) return;
+
+      const key = String(card.productId);
+      const entry = map.get(key) || { count: 0, minBulk: 0, saving: 0 };
+
+      entry.count += 1;
+      entry.saving = Math.max(entry.saving, card.saving);
+      if (card.bulk > 0 && (entry.minBulk === 0 || card.bulk < entry.minBulk)) {
+        entry.minBulk = card.bulk;
+      }
+
+      map.set(key, entry);
+    });
+
+    return map;
+  }, [openGroups, productById]);
+
+  // Open groups this leader neither runs nor has joined. When the API reports
+  // how full a group is, the fullest come first; otherwise the ones closing
+  // soonest.
+  const groupCards = useMemo(() => {
+    const led = new Set((data?.groups || []).map((group) => String(group.id)));
+
+    const cards = openGroups
+      .filter(
+        (group) =>
+          !led.has(String(group.id)) &&
+          !standing.byGroupId.has(String(group.id))
+      )
+      .map((group) => buildGroupCard(group, productById))
+      .filter((card) => card.days == null || card.days >= 0);
+
+    const withProgress = cards.filter(
+      (card) => card.pct != null && card.pct < 100
+    );
+
+    if (withProgress.length > 0) {
+      return {
+        title: "Groups close to completion",
+        cards: withProgress.sort((a, b) => b.pct - a.pct).slice(0, 6),
+      };
+    }
+
+    return {
+      title: "Open groups",
+      cards: cards
+        .sort(
+          (a, b) =>
+            (a.days ?? Number.MAX_SAFE_INTEGER) -
+            (b.days ?? Number.MAX_SAFE_INTEGER)
+        )
+        .slice(0, 6),
+    };
+  }, [openGroups, data, standing.byGroupId, productById]);
 
   const joined = useMemo(
     () =>
@@ -731,6 +976,20 @@ export default function GroupLeaderDashboard() {
             <CategoryGrid categories={categories} />
           )}
 
+          {groupCards.cards.length > 0 && (
+            <section>
+              <SectionHeader
+                title={groupCards.title}
+                to="/group-leader/browse"
+              />
+              <div className={carouselClass}>
+                {groupCards.cards.map((card) => (
+                  <OpenGroupCard key={card.id} card={card} />
+                ))}
+              </div>
+            </section>
+          )}
+
           {products.length > 0 && (
             <section>
               <SectionHeader
@@ -740,7 +999,11 @@ export default function GroupLeaderDashboard() {
               />
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
                 {products.slice(0, 8).map((product) => (
-                  <PopularCard key={product.id} product={product} />
+                  <PopularCard
+                    key={product.id}
+                    product={product}
+                    stats={productStats.get(String(product.id))}
+                  />
                 ))}
               </div>
             </section>
