@@ -11,7 +11,7 @@ import {
 import {
   BottomNav,
   MemberSidebar,
-} from "../components/member/MemberNavigation.jsx";
+} from "../components/member/MemberNav.jsx";
 import { ConnectionBanner } from "../components/member/PwaBanners.jsx";
 import useMemberNotifications from "../hooks/useMemberNotifications.js";
 import { applyTheme, clearTheme, readTheme } from "../hooks/useTheme.js";
