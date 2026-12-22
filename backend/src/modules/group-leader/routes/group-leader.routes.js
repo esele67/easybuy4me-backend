@@ -8,6 +8,7 @@ import ApiError from "../../../utils/ApiError.js";
 import * as leader from "../services/leader.service.js";
 import * as terms from "../services/terms.service.js";
 import * as rules from "../services/rules.service.js";
+import * as approval from "../services/approval.service.js";
 
 const router = Router();
 router.use(authenticate);
@@ -59,6 +60,33 @@ router.put(
   send((req) => {
     const { price } = parse(z.object({ price: z.coerce.number().positive().max(999999999999) }), req.body);
     return rules.setGroupPrice(parse(id, req.params.productId), price, req.user);
+  })
+);
+
+// Group requests: Admin sets each group's own price and approves or declines it
+const approveSchema = z.object({
+  group_price: z.coerce.number().positive().max(999999999999),
+  replacement_period_days: z.coerce.number().int().min(0).max(365),
+  penalty_amount: z.coerce.number().min(0).max(999999999999).default(0),
+  payment_deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.").optional(),
+  note: z.string().trim().max(500).optional(),
+});
+router.get("/requests", admin, send(() => approval.listRequests()));
+router.post(
+  "/requests/:groupId/approve",
+  admin,
+  asyncHandler(async (req, res) => {
+    await approval.approveRequest(parse(id, req.params.groupId), parse(approveSchema, req.body), req.user);
+    res.json({ success: true, message: "Group approved and opened to members." });
+  })
+);
+router.post(
+  "/requests/:groupId/reject",
+  admin,
+  asyncHandler(async (req, res) => {
+    const { note } = parse(z.object({ note: z.string().trim().min(3, "Give the leader a reason.").max(400) }), req.body);
+    await approval.rejectRequest(parse(id, req.params.groupId), note, req.user);
+    res.json({ success: true, message: "Request declined." });
   })
 );
 

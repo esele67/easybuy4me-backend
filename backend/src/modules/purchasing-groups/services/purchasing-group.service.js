@@ -15,6 +15,7 @@ import {
 import ApiError from "../../../utils/ApiError.js";
 import { checkRules } from "../../group-leader/services/calculations.js";
 import { findGroupPrice, getRules } from "../../group-leader/services/rules.service.js";
+import { notifyAdmins } from "../../notifications/services/notification.service.js";
 import { currentTerms } from "../../group-leader/services/terms.service.js";
 
 const adminRoles = ["admin", "super_admin"];
@@ -30,29 +31,37 @@ export async function createPurchasingGroup(data, currentUser) {
     throw new ApiError(404, "Active product not found.");
   }
 
+  const isAdmin = adminRoles.includes(currentUser.role);
   const rules = await getRules();
-  const adminPrice = await findGroupPrice(product.id);
+  const regularPrice = new Decimal(product.regular_price);
 
-  if (adminPrice === null && (rules.require_group_price || data.bulk_price === undefined)) {
-    throw new ApiError(400, "This product does not have a group price yet.");
-  }
+  let bulkPrice = regularPrice; // placeholder until Admin approves a leader's request
+  let replacementDays = Number(rules.min_replacement_days ?? 7);
+  let penalty = new Decimal(0);
 
-  if (!adminRoles.includes(currentUser.role)) {
-    const problem = checkRules(data, rules);
+  if (isAdmin) {
+    // An admin creates a group ready to use, so they set the price directly.
+    const suggested = await findGroupPrice(product.id);
+    const price = data.bulk_price ?? suggested;
+    if (price === undefined || price === null) {
+      throw new ApiError(400, "A group price is required.");
+    }
+    bulkPrice = new Decimal(price);
+    if (bulkPrice.greaterThanOrEqualTo(regularPrice)) {
+      throw new ApiError(400, "Bulk price must be lower than the regular product price.");
+    }
+    replacementDays = data.replacement_period_days;
+    penalty = new Decimal(data.penalty_amount || 0);
+  } else {
+    // Price, replacement period and penalty are Admin's to set, whatever was sent.
+    const problem = checkRules(
+      { ...data, replacement_period_days: null, penalty_amount: 0 },
+      rules
+    );
     if (problem) throw new ApiError(400, problem);
   }
 
-  const regularPrice = new Decimal(product.regular_price);
-  const bulkPrice = new Decimal(adminPrice ?? data.bulk_price);
-
-  if (bulkPrice.greaterThanOrEqualTo(regularPrice)) {
-    throw new ApiError(
-      400,
-      "Bulk price must be lower than the regular product price."
-    );
-  }
-
-  const group = await sequelize.transaction(async (transaction) => {
+  const { group, leaderRequest } = await sequelize.transaction(async (transaction) => {
     const created = await PurchasingGroup.create({
       name: data.name,
       description: data.description || null,
@@ -62,6 +71,7 @@ export async function createPurchasingGroup(data, currentUser) {
       leader_id: currentUser.id,
 
       status: "open",
+      approval_status: isAdmin ? "approved" : "pending",
 
       regular_price: regularPrice.toFixed(2),
       bulk_price: bulkPrice.toFixed(2),
@@ -83,22 +93,36 @@ export async function createPurchasingGroup(data, currentUser) {
       withdrawals_allowed: data.withdrawals_allowed,
       withdrawal_cutoff_date: data.withdrawal_cutoff_date || null,
 
-      penalty_amount: new Decimal(data.penalty_amount || 0).toFixed(2),
+      penalty_amount: penalty.toFixed(2),
       terms_text: data.terms_text || null,
       platform_penalty_percent: "0.00",
 
-      replacement_period_days: data.replacement_period_days,
+      replacement_period_days: replacementDays,
 
       expected_delivery_date: data.expected_delivery_date || null,
     }, { transaction });
 
-    // Reload so stored defaults and formats are what gets saved as version 1.
-    await created.reload({ transaction });
-    await currentTerms(created, transaction);
-    return created;
+    // The first terms version is saved when the group is approved, because
+    // the price is part of the terms. Admin-created groups are ready now.
+    if (isAdmin) {
+      await created.reload({ transaction });
+      await currentTerms(created, transaction);
+    }
+    return { group: created, leaderRequest: !isAdmin };
   });
 
-  return getPurchasingGroup(group.id);
+  if (leaderRequest) {
+    await notifyAdmins({
+      groupId: group.id,
+      title: "New group request",
+      message: `${currentUser.full_name} asks to start "${group.name}" for ${product.name} (${group.target_quantity} units). Set a group price to approve it.`,
+      key: `group-request:${group.id}`,
+    });
+  }
+
+  return PurchasingGroup.findByPk(group.id, {
+    include: [{ model: Product, as: "product" }],
+  });
 }
 
 export async function listPurchasingGroups(query, currentUser) {
@@ -118,9 +142,13 @@ export async function listPurchasingGroups(query, currentUser) {
     // defaulting to open ones.
     where.visibility = "everyone";
     where.status = query.status || "open";
-  } else if (query.status) {
-    // Admins see every group unless they filter by status.
-    where.status = query.status;
+    // A request waiting for Admin's price is not available to members yet.
+    where.approval_status = "approved";
+  } else {
+    // Admins see every group unless they filter by status. Requests that are
+    // still waiting for a decision have their own list (Group Requests).
+    if (query.status) where.status = query.status;
+    where.approval_status = query.approval_status || { [Op.ne]: "pending" };
   }
 
   if (query.product_id) {

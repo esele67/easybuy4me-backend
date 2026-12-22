@@ -120,6 +120,7 @@ export const purchasingGroupQuerySchema = z.object({
     "cancelled",
   ]).optional(),
   product_id: z.coerce.number().int().positive().optional(),
+  approval_status: z.enum(["pending", "approved", "rejected"]).optional(),
 });
 
 export const purchasingGroupIdSchema = z.object({

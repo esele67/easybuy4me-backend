@@ -62,6 +62,8 @@ export function getTerms(groupId, user) {
       Number(group.leader_id) === Number(user.id) ||
       ["admin", "super_admin"].includes(user.role);
     if (!allowed) throw new ApiError(404, "Purchasing group not found.");
+    // Terms exist once Admin has approved the group and its price.
+    if (group.approval_status !== "approved") throw new ApiError(404, "Purchasing group not found.");
 
     const terms = await currentTerms(group, transaction);
     const accepted = await GroupTermsAcceptance.findAll({

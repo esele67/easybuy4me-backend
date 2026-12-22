@@ -27,7 +27,11 @@ export function checkRules(data, rules) {
   if (outside(data.max_units_per_member, null, rules.max_units_per_member)) {
     return `Units per member must be ${range(null, rules.max_units_per_member)}.`;
   }
-  if (outside(data.replacement_period_days, rules.min_replacement_days, rules.max_replacement_days)) {
+  // Leaders no longer set this: Admin does when approving the group.
+  if (
+    data.replacement_period_days != null &&
+    outside(data.replacement_period_days, rules.min_replacement_days, rules.max_replacement_days)
+  ) {
     return `The replacement period (days) must be ${range(rules.min_replacement_days, rules.max_replacement_days)}.`;
   }
   if (!rules.contribution_modes.includes(data.contribution_mode)) {

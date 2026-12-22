@@ -48,6 +48,7 @@ function summarizeGroup(group, data) {
   const reserved = current.reduce((sum, m) => sum + Number(m.quantity), 0);
   const review = data.reviews.find((r) => same(r.group_id, group.id));
   const orders = data.orders.filter((o) => same(o.group_id, group.id) && o.status !== "cancelled");
+  const priced = group.approval_status === "approved";
 
   return {
     id: group.id,
@@ -56,12 +57,15 @@ function summarizeGroup(group, data) {
     review_status: review?.status || null,
     review_note: review?.note || null,
     product: group.product || null,
-    group_price: group.bulk_price,
+    approval_status: group.approval_status,
+    approval_note: group.approval_note || null,
+    // The price is Admin's, so there is none to show until the group is approved.
+    group_price: priced ? group.bulk_price : null,
     payment_deadline: group.payment_deadline,
     target_quantity: Number(group.target_quantity),
     reserved_quantity: reserved,
-    target_value: new Decimal(group.bulk_price).mul(group.target_quantity).toFixed(2),
-    reserved_value: new Decimal(group.bulk_price).mul(reserved).toFixed(2),
+    target_value: priced ? new Decimal(group.bulk_price).mul(group.target_quantity).toFixed(2) : null,
+    reserved_value: priced ? new Decimal(group.bulk_price).mul(reserved).toFixed(2) : null,
     member_count: current.length,
     money: summarizeMoney(members, data.records),
     orders_placed: orders.length,
@@ -69,16 +73,27 @@ function summarizeGroup(group, data) {
   };
 }
 
-function actionsFor(summary, data) {
+function actionsFor(summary, data, userId) {
   const actions = [];
   const add = (type, message) => actions.push({ type, group_id: summary.id, group_name: summary.name, message });
   const members = data.members.filter((m) => same(m.group_id, summary.id));
   const ids = new Set(members.map((m) => Number(m.id)));
 
+  if (summary.approval_status === "pending") {
+    add("awaiting_approval", "Waiting for Admin to set the group price and approve your request.");
+    return actions;
+  }
+  if (summary.approval_status === "rejected") {
+    add("request_rejected", summary.approval_note || "Admin declined this request.");
+    return actions;
+  }
+
   if (summary.status === "open") {
-    const unpaid = members.filter(
-      (m) => CURRENT.includes(m.status) && Number(summarizeMoney([m], data.records).outstanding) > 0
-    );
+    const owing = (m) => CURRENT.includes(m.status) && Number(summarizeMoney([m], data.records).outstanding) > 0;
+    const mine = members.find((m) => same(m.user_id, userId) && owing(m));
+    if (mine) add("pay_own_share", "You have not paid for your own place yet.");
+
+    const unpaid = members.filter((m) => !same(m.user_id, userId) && owing(m));
     if (unpaid.length) add("unpaid_members", `${unpaid.length} member(s) have not paid in full.`);
   }
 
@@ -113,7 +128,7 @@ export async function getDashboard(userId) {
 
   const data = await loadGroupData(led.map((g) => g.id));
   const groups = led.map((g) => summarizeGroup(g, data));
-  const actions = groups.flatMap((g) => actionsFor(g, data));
+  const actions = groups.flatMap((g) => actionsFor(g, data, userId));
 
   // Groups joined as an ordinary member (the user's own groups are counted above).
   const ledIds = new Set(led.map((g) => Number(g.id)));
@@ -127,9 +142,10 @@ export async function getDashboard(userId) {
       groups_led: groups.length,
       groups_joined: joined.filter((m) => CURRENT.includes(m.status)).length,
       total_members: groups.reduce((sum, g) => sum + g.member_count, 0),
-      active_groups: groups.filter((g) => g.status === "open").length,
+      active_groups: groups.filter((g) => g.status === "open" && g.approval_status === "approved").length,
+      awaiting_approval: groups.filter((g) => g.approval_status === "pending").length,
       awaiting_review: groups.filter((g) => g.status === "completed" && g.review_status === "pending").length,
-      needing_attention: new Set(actions.filter((a) => a.type !== "awaiting_review").map((a) => String(a.group_id))).size,
+      needing_attention: new Set(actions.filter((a) => !["awaiting_review", "awaiting_approval"].includes(a.type)).map((a) => String(a.group_id))).size,
     },
     my_money: summarizeMoney(memberships, personalRecords),
     groups,
@@ -141,7 +157,19 @@ export async function getGroupOverview(groupId, user) {
   const group = await ledGroup(groupId, user);
   const data = await loadGroupData([group.id]);
   const summary = summarizeGroup(group, data);
-  return { group: summary, actions: actionsFor(summary, data) };
+
+  // The leader's own place in the group, which they pay for like everyone else.
+  const own = data.members.find((m) => same(m.group_id, group.id) && same(m.user_id, user.id));
+  const me = own
+    ? {
+        membership_id: own.id,
+        quantity: own.quantity,
+        status: own.status,
+        money: summarizeMoney([own], data.records),
+      }
+    : null;
+
+  return { group: summary, me, actions: actionsFor(summary, data, user.id) };
 }
 
 export async function getGroupMembers(groupId, user) {
@@ -220,6 +248,9 @@ export async function getGroupActivity(groupId, user) {
   const name = (id) => data.members.find((m) => same(m.id, id))?.full_name || "A member";
   const events = [{ at: group.createdAt, type: "group", message: "Group created." }];
   const add = (at, type, message) => at && events.push({ at, type, message });
+  if (group.approval_status !== "pending") {
+    add(group.approved_at, "group", group.approval_status === "approved" ? "Admin approved the group and set its price." : "Admin declined the request.");
+  }
 
   for (const m of data.members) {
     add(m.joined_at, "member", `${m.full_name} joined with ${m.quantity} unit(s).`);

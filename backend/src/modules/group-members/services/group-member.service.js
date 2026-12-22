@@ -35,6 +35,10 @@ export async function joinGroup(groupId, data, currentUser) {
       throw new ApiError(400, "This purchasing group is no longer open.");
     }
 
+    if (group.approval_status !== "approved") {
+      throw new ApiError(400, "This group is not available to join yet.");
+    }
+
     if (data.quantity > group.max_units_per_member) {
       throw new ApiError(
         400,

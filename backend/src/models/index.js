@@ -360,6 +360,25 @@ export const PurchasingGroup = sequelize.define("PurchasingGroup", {
   cancelled_at: {
     type: DataTypes.DATE,
     allowNull: true
+  },
+  // A leader's new group waits here until an admin sets its price and approves it.
+  // Groups that existed before this feature are "approved".
+  approval_status: {
+    type: DataTypes.ENUM("pending", "approved", "rejected"),
+    allowNull: false,
+    defaultValue: "approved"
+  },
+  approval_note: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  approved_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  approved_at: {
+    type: DataTypes.DATE,
+    allowNull: true
   }
 },
 {
