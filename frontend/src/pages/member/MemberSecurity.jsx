@@ -18,6 +18,8 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import authService from "../../services/authService";
 import { formatDate } from "../../utils/account";
+import { getPasswordErrors } from "../../utils/passwordPolicy";
+import PasswordChecklist from "../../components/auth/PasswordChecklist";
 
 const emptyForm = {
   currentPassword: "",
@@ -100,8 +102,9 @@ function ChangePasswordForm({ applySessionTokens, showToast, onDone }) {
 
     setError("");
 
-    if (form.newPassword.length < 8 || form.newPassword.length > 128) {
-      setError("New password must be between 8 and 128 characters.");
+    const [problem] = getPasswordErrors(form.newPassword);
+    if (problem) {
+      setError(problem);
       return;
     }
 
@@ -160,8 +163,6 @@ function ChangePasswordForm({ applySessionTokens, showToast, onDone }) {
         value={form.newPassword}
         onChange={handleChange}
         autoComplete="new-password"
-        minLength={8}
-        maxLength={128}
         required
       />
 
@@ -173,12 +174,10 @@ function ChangePasswordForm({ applySessionTokens, showToast, onDone }) {
         value={form.confirmPassword}
         onChange={handleChange}
         autoComplete="new-password"
-        minLength={8}
-        maxLength={128}
         required
       />
 
-      <p className="text-xs text-text-muted">Use 8 to 128 characters.</p>
+      <PasswordChecklist password={form.newPassword} confirm={form.confirmPassword} />
 
       <SubmitButton loading={submitting} loadingText="Saving...">
         Change Password

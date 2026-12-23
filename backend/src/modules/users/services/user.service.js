@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { Op } from "sequelize";
 import { User } from "../../../models/index.js";
 import ApiError from "../../../utils/ApiError.js";
+import { newPasswordSchema } from "../../auth/validators/auth.validator.js";
 
 export async function listUsers({ page = 1, limit = 20, search = "" }) {
   page = Math.max(Number(page) || 1, 1);
@@ -63,6 +64,11 @@ export async function createUser(data, actor) {
     if (existingPhone) {
       throw new ApiError(409, "This phone number is already registered");
     }
+  }
+
+  const checked = newPasswordSchema.safeParse(data.password);
+  if (!checked.success) {
+    throw new ApiError(400, checked.error.issues[0].message);
   }
 
   const password_hash = await bcrypt.hash(data.password, 12);

@@ -38,6 +38,9 @@ const MAIL_UNAVAILABLE_MESSAGE =
 const MAIL_FAILED_MESSAGE =
   "We couldn't send the email right now. Please try again in a few minutes.";
 const ACCOUNT_UNAVAILABLE_MESSAGE = "Your account is currently unavailable";
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString("hex"), 12);
+const LOGIN_FAILED_MESSAGE =
+  "Invalid email or password. If you signed up with Google, use Continue with Google.";
 
 const googleClient = new OAuth2Client();
 const GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
@@ -233,25 +236,14 @@ export async function login(data) {
     where: { email: data.email.trim().toLowerCase() },
   });
 
-  if (!user) {
-    throw new ApiError(401, "Invalid email or password");
-  }
-
-  // Google-only accounts have no password yet.
-  if (!user.password_hash) {
-    throw new ApiError(
-      401,
-      "This account uses Google sign-in. Please continue with Google."
-    );
-  }
-
+  // Always run bcrypt, so timing doesn't reveal whether the account exists.
   const passwordMatches = await bcrypt.compare(
     data.password,
-    user.password_hash
+    user?.password_hash || DUMMY_PASSWORD_HASH
   );
 
-  if (!passwordMatches) {
-    throw new ApiError(401, "Invalid email or password");
+  if (!user?.password_hash || !passwordMatches) {
+    throw new ApiError(401, LOGIN_FAILED_MESSAGE);
   }
 
   if (user.status !== "active") {

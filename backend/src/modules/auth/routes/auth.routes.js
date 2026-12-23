@@ -1,13 +1,11 @@
 import { Router } from "express";
-import rateLimit, * as rateLimitLib from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import * as authController from "../controllers/auth.controller.js";
 import authenticate from "../../../middlewares/authenticate.js";
 import asyncHandler from "../../../utils/asyncHandler.js";
 
 const router = Router();
 
-// Groups IPv6 addresses correctly on newer versions of express-rate-limit.
-const ipKeyGenerator = rateLimitLib.ipKeyGenerator ?? ((ip) => ip);
 
 const limiter = (limit, message, keyGenerator, extra = {}) =>
   rateLimit({

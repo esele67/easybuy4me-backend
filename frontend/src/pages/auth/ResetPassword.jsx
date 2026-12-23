@@ -10,6 +10,8 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import authService from "../../services/authService";
+import { getPasswordErrors } from "../../utils/passwordPolicy";
+import PasswordChecklist from "../../components/auth/PasswordChecklist";
 
 // The token arrives in the URL fragment (#token=...) so it is never sent to a
 // server or in a Referer header. It is read once, then removed from the
@@ -94,8 +96,9 @@ export default function ResetPassword() {
 
     setError("");
 
-    if (form.password.length < 8 || form.password.length > 128) {
-      setError("Password must be between 8 and 128 characters.");
+    const [problem] = getPasswordErrors(form.password);
+    if (problem) {
+      setError(problem);
       return;
     }
 
@@ -201,8 +204,6 @@ export default function ResetPassword() {
           value={form.password}
           onChange={handleChange}
           autoComplete="new-password"
-          minLength={8}
-          maxLength={128}
           required
         />
 
@@ -214,14 +215,11 @@ export default function ResetPassword() {
           value={form.confirmPassword}
           onChange={handleChange}
           autoComplete="new-password"
-          minLength={8}
-          maxLength={128}
           required
         />
 
-        <p className="text-xs text-text-muted">
-          Use 8 to 128 characters. You'll be asked to sign in again afterwards.
-        </p>
+        <PasswordChecklist password={form.password} confirm={form.confirmPassword} />
+        <p className="text-xs text-text-muted">You'll be asked to sign in again afterwards.</p>
 
         <SubmitButton loading={submitting} loadingText="Saving...">
           {isSet ? "Set Password" : "Reset Password"}

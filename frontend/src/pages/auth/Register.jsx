@@ -9,6 +9,8 @@ import {
   AuthField,
   SubmitButton,
 } from "../../components/auth/AuthControls";
+import PasswordChecklist from "../../components/auth/PasswordChecklist";
+import { getPasswordErrors } from "../../utils/passwordPolicy";
 import { clearNewSignup, markNewSignup } from "../../utils/onboarding";
 
 export default function Register() {
@@ -21,23 +23,44 @@ export default function Register() {
     email: "",
     phone: "",
     password: "",
+    confirmPassword: "",
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // Turns on the first time the password field is selected, then stays on.
+  const [showRules, setShowRules] = useState(false);
+
+  const passwordsMatch = form.password === form.confirmPassword;
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
+    setError("");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+
+    const [problem] = getPasswordErrors(form.password);
+    if (problem) {
+      setShowRules(true);
+      setError(problem);
+      return;
+    }
+
+    if (!passwordsMatch) {
+      setError("Passwords do not match.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
+      const { confirmPassword, ...details } = form;
+
       // Set before register so the redirect already knows this is a new signup.
       markNewSignup(); // pending: we don't know the new user's id yet
-      const newUser = await register(form);
+      const newUser = await register(details);
       markNewSignup(newUser); // now tied to this exact account
       // New signups always start with the onboarding screens.
       navigate("/onboarding", { replace: true });
@@ -56,8 +79,6 @@ export default function Register() {
       title="Create Account"
       subtitle="Join EasyBuy4Me and start buying together"
     >
-      <AuthError message={error} />
-
       <form onSubmit={handleSubmit} className="space-y-3.5 lg:[@media(max-height:760px)]:space-y-2.5">
         <AuthField
           label="Full Name"
@@ -80,34 +101,62 @@ export default function Register() {
           required
         />
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <AuthField
-            label="Phone"
-            name="phone"
-            type="tel"
-            icon={Phone}
-            value={form.phone}
-            onChange={handleChange}
-            autoComplete="tel"
-          />
-          <AuthField
-            label="Password"
-            name="password"
-            type="password"
-            icon={Lock}
-            value={form.password}
-            onChange={handleChange}
-            autoComplete="new-password"
-            required
-          />
-        </div>
+        <AuthField
+          label="Phone"
+          name="phone"
+          type="tel"
+          icon={Phone}
+          value={form.phone}
+          onChange={handleChange}
+          autoComplete="tel"
+        />
+
+        <AuthField
+          label="Password"
+          name="password"
+          type="password"
+          icon={Lock}
+          value={form.password}
+          onChange={handleChange}
+          onFocus={() => setShowRules(true)}
+          autoComplete="new-password"
+          required
+        />
+
+        {showRules && <PasswordChecklist password={form.password} />}
+
+        <AuthField
+          label="Confirm Password"
+          name="confirmPassword"
+          type="password"
+          icon={Lock}
+          value={form.confirmPassword}
+          onChange={handleChange}
+          autoComplete="new-password"
+          required
+        />
+
+        {form.confirmPassword && (
+          <p
+            role="status"
+            className={`text-xs font-bold ${
+              passwordsMatch
+                ? "text-green-700 dark:text-green-400"
+                : "text-red-600"
+            }`}
+          >
+            {passwordsMatch ? "✓ Passwords match" : "Passwords do not match yet"}
+          </p>
+        )}
+
+        <AuthError message={error} />
 
         <SubmitButton loading={submitting} loadingText="Creating account...">
           Create Account
         </SubmitButton>
       </form>
 
-          <SocialButtons onError={setError} />
+      <SocialButtons onError={setError} />
 
       <p className="mt-4 text-center text-sm text-text-muted lg:[@media(max-height:760px)]:mt-3">
         Already have an account?{" "}

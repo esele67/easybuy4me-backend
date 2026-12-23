@@ -1,6 +1,7 @@
 
 // Rules for NEW passwords only. Never apply these at login, so that existing
 // users can keep signing in with the passwords they already have.
+
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_BYTES = 72; // bcrypt silently ignores anything longer
 

@@ -25,7 +25,7 @@ export const createUserSchema = z.object({
   full_name: z.string().trim().min(2, "Full name is required"),
   email: z.string().trim().email("Enter a valid email address"),
   phone: z.string().trim().optional().or(z.literal("")),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z.string(), // password policy is enforced in user.service.js
   role: z.enum([
     "member",
     "group_leader",

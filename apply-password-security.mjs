@@ -71,37 +71,6 @@ replace(p, `import rateLimit, * as rateLimitLib from "express-rate-limit";`,
 replace(p, /\/\/ Groups IPv6[^\n]*\n\s*const ipKeyGenerator = [^\n]*\n/, "");
 
 // ---------- frontend ----------
-p = "frontend/src/pages/auth/Register.jsx";
-imports(p, `import { clearNewSignup, markNewSignup } from "../../utils/onboarding";`, "../../");
-after(p, `password: "",`, `    confirmPassword: "",`);
-replace(p, `setError("");
-    setSubmitting(true);`,
-  `setError("");
-
-    const [problem] = getPasswordErrors(form.password);
-    if (problem) return setError(problem);
-    if (form.password !== form.confirmPassword) {
-      return setError("Passwords do not match.");
-    }
-
-    setSubmitting(true);`);
-replace(p, `const newUser = await register(form);`,
-  `const { confirmPassword, ...details } = form;
-      const newUser = await register(details);`);
-before(p, `<SubmitButton loading={submitting}`,
-  `<AuthField
-          label="Confirm Password"
-          name="confirmPassword"
-          type="password"
-          icon={Lock}
-          value={form.confirmPassword}
-          onChange={handleChange}
-          autoComplete="new-password"
-          required
-        />
-        <PasswordChecklist password={form.password} confirm={form.confirmPassword} />
-`);
-
 p = "frontend/src/pages/auth/ResetPassword.jsx";
 imports(p, `import authService from "../../services/authService";`, "../../");
 replace(p, /if \(form\.password\.length < 8[\s\S]*?return;\s*\}/,

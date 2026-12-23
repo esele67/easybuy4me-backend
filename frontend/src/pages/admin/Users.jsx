@@ -18,6 +18,8 @@ import Table from "../../components/ui/Table";
 import Dropdown from "../../components/ui/Dropdown";
 import Modal from "../../components/ui/Modal";
 import UserAvatar from "../../components/common/UserAvatar";
+import { getPasswordErrors } from "../../utils/passwordPolicy";
+import PasswordChecklist from "../../components/auth/PasswordChecklist";
 
 const PAGE_SIZE = 8;
 
@@ -202,6 +204,7 @@ export default function UsersPage() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newUser, setNewUser] = useState(emptyNewUser);
+  const [showPassword, setShowPassword] = useState(false);
 
   const isSuperAdmin =
     String(currentUser?.role || "")
@@ -325,6 +328,9 @@ export default function UsersPage() {
 
   const handleCreateUser = async (event) => {
     event.preventDefault();
+
+    const [problem] = getPasswordErrors(newUser.password);
+    if (problem) return showToast(problem, "error");
 
     try {
       setCreating(true);
@@ -539,16 +545,24 @@ export default function UsersPage() {
                   Temporary Password
                 </label>
                 <input
-                  type="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
-                  minLength={8}
                   value={newUser.password}
                   onChange={(event) =>
                     setNewUser({ ...newUser, password: event.target.value })
                   }
-                  placeholder="Minimum 8 characters"
+                  placeholder="Minimum 12 characters"
                   className="w-full rounded-xl border border-line bg-white px-4 py-3 text-sm outline-none focus:border-primary"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className="my-2 text-xs font-bold text-primary"
+                >
+                  {showPassword ? "Hide password" : "Show password"}
+                </button>
+                <PasswordChecklist password={newUser.password} />
               </div>
 
               <div>
