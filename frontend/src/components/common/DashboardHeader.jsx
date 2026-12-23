@@ -2,6 +2,7 @@ import { Menu } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import LogoutButton from "./LogoutButton";
 import NotificationBell from "./NotificationBell";
+import UserAvatar from "./UserAvatar";
 
 const getGreeting = () => {
   const hour = new Date().getHours();
@@ -51,9 +52,9 @@ export default function DashboardHeader({ onMenuClick }) {
         <span className="hidden h-9 w-px bg-black/10 sm:block" />
 
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary font-bold text-white sm:h-11 sm:w-11">
+          <UserAvatar user={user} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary font-bold text-white sm:h-11 sm:w-11">
             {initial}
-          </span>
+          </UserAvatar>
           <div className="hidden md:block">
             <p className="max-w-40 truncate text-sm font-bold">
               {user?.full_name}

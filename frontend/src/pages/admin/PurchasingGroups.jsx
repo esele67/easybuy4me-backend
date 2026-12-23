@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Plus,
@@ -20,8 +20,10 @@ import {
 import purchasingGroupService from "../../services/purchasingGroupService";
 import productService from "../../services/productService";
 import reviewService from "../../services/reviewService";
+import memberService from "../../services/memberService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
+import PersonCell from "../../components/common/PersonCell";
 import Dropdown from "../../components/ui/Dropdown";
 import GroupRequests from "../../components/admin/GroupRequests";
 
@@ -224,6 +226,9 @@ export default function PurchasingGroups() {
 
   const [groupDetails, setGroupDetails] = useState(null);
   const [groupMembers, setGroupMembers] = useState([]);
+  // Profile photos for the open group: by membership id, plus the leader's.
+  const [photos, setPhotos] = useState({ members: {}, leader: null });
+  const openGroupRef = useRef(null);
   const [memberSummary, setMemberSummary] = useState(null);
   const [groupContributions, setGroupContributions] = useState([]);
 
@@ -553,6 +558,22 @@ export default function PurchasingGroups() {
     setGroupMembers([]);
     setMemberSummary(null);
     setGroupContributions([]);
+    setPhotos({ members: {}, leader: null });
+    openGroupRef.current = groupId;
+
+    // Not awaited: without photos the tables simply show initials.
+    memberService
+      .getGroupDetails(groupId)
+      .then((response) => {
+        if (openGroupRef.current !== groupId) return;
+        setPhotos({
+          members: Object.fromEntries(
+            (response?.data?.members || []).map((m) => [m.id, m.profile_picture_url])
+          ),
+          leader: response?.data?.group?.leader_profile_picture_url || null,
+        });
+      })
+      .catch(() => {});
 
     setDetailsLoading(true);
 
@@ -689,7 +710,16 @@ export default function PurchasingGroups() {
       key: "member",
       label: "Member",
       render: (member) => (
-        <span className="font-bold">{member.full_name || "Unknown member"}</span>
+        <PersonCell
+          person={{ full_name: member.full_name, profile_picture_url: photos.members[member.id] }}
+          details={[
+            ["Phone", member.phone || "Not provided"],
+            ["Units", member.quantity],
+            ["Amount due", formatCurrency(member.amount_due)],
+            ["Joined", formatDate(member.joined_at)],
+            ["Status", String(member.status || "").replace(/_/g, " ")],
+          ]}
+        />
       ),
     },
     {
@@ -738,13 +768,23 @@ export default function PurchasingGroups() {
     {
       key: "member",
       label: "Member",
-      render: (payment) => (
-        <span className="font-bold">
-          {payment.groupMember?.full_name ||
-            payment.submitter?.full_name ||
-            "Unknown member"}
-        </span>
-      ),
+      render: (payment) => {
+        const member = payment.groupMember;
+        const person = member || payment.submitter;
+
+        return (
+          <PersonCell
+            person={{
+              full_name: member?.full_name || payment.submitter?.full_name,
+              // A member without an account never borrows the submitter's photo.
+              profile_picture_url: member
+                ? member.user?.profile_picture_url
+                : payment.submitter?.profile_picture_url,
+            }}
+            details={[["Phone", person?.phone], ["Email", member ? null : person?.email]]}
+          />
+        );
+      },
     },
     {
       key: "amount",
@@ -1384,12 +1424,16 @@ export default function PurchasingGroups() {
                                 <h3 className="font-extrabold text-text">
                                   Group leader
                                 </h3>
-                                <p className="mt-4 text-sm font-bold text-text">
-                                  {leader.full_name || "Not available"}
-                                </p>
-                                <p className="mt-1 text-sm text-text-muted">
-                                  Leader ID: {leader.id ?? "Not available"}
-                                </p>
+                                <div className="mt-4">
+                                  <PersonCell
+                                    person={{
+                                      full_name: leader.full_name || "Not available",
+                                      profile_picture_url: photos.leader,
+                                    }}
+                                    subtitle={`Leader ID: ${leader.id ?? "Not available"}`}
+                                    details={[["Group", group.name], ["Role in group", "Group leader"]]}
+                                  />
+                                </div>
                               </div>
                             </div>
 

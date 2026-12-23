@@ -9,6 +9,7 @@ import adminOpsService from "../../services/adminOpsService";
 import reviewService from "../../services/reviewService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
+import PersonCell from "../../components/common/PersonCell";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
@@ -46,6 +47,12 @@ const memberOf = (order) =>
   order.group_member_id
     ? deliveryOf(order)?.groupMember?.full_name || order.placedBy?.full_name || "Member"
     : "Old group order";
+
+// A member added by hand has no account, so they keep their initials.
+const photoOf = (order) => {
+  const member = deliveryOf(order)?.groupMember;
+  return member ? member.user?.profile_picture_url : order.placedBy?.profile_picture_url;
+};
 
 function StatusBadge({ status }) {
   return (
@@ -199,10 +206,23 @@ export default function Orders() {
 
   const columns = [
     { key: "member", label: "Member", render: (order) => (
-      <div className="text-left">
-        <p className="font-bold">{memberOf(order)}</p>
-        <p className={`mt-0.5 text-xs ${mutedCell}`}>{order.reference || `Order #${order.id}`} · {formatDate(order.createdAt)}</p>
-      </div>
+      order.group_member_id ? (
+        <PersonCell
+          person={{ full_name: memberOf(order), profile_picture_url: photoOf(order) }}
+          subtitle={`${order.reference || `Order #${order.id}`} · ${formatDate(order.createdAt)}`}
+          details={[
+            ["Phone", deliveryOf(order)?.groupMember?.phone],
+            ["Group", order.group?.name],
+            ["Order", order.reference || `#${order.id}`],
+            ["Placed by", order.placedBy?.full_name],
+          ]}
+        />
+      ) : (
+        <div className="text-left">
+          <p className="font-bold">{memberOf(order)}</p>
+          <p className={`mt-0.5 text-xs ${mutedCell}`}>{order.reference || `Order #${order.id}`} · {formatDate(order.createdAt)}</p>
+        </div>
+      )
     ) },
     { key: "group", label: "Product / group", render: (order) => (
       <div className="flex items-center gap-3 text-left">

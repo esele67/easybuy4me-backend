@@ -12,6 +12,7 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import LogoutButton from "../../components/common/LogoutButton";
+import UserAvatar from "../../components/common/UserAvatar";
 import { InstallCard } from "../../components/member/PwaBanners";
 import {
   IconTile,
@@ -44,9 +45,9 @@ export default function More() {
         to="/account/profile"
         className="flex items-center gap-4 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition active:bg-black/5"
       >
-        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-dark text-xl font-extrabold text-white">
+        <UserAvatar user={user} className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-dark text-xl font-extrabold text-white">
           {initial}
-        </span>
+        </UserAvatar>
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-extrabold text-text">
             {user?.full_name || (isLeader ? "Group leader" : "Member")}

@@ -21,7 +21,7 @@ const groupInclude = {
 };
 const orderIncludes = [
   groupInclude,
-  { model: User, as: "placedBy", attributes: ["id", "full_name", "email"] },
+  { model: User, as: "placedBy", attributes: ["id", "full_name", "email", "profile_picture_url"] },
 ];
 
 export async function placeOrder(membershipId, data, user) {
@@ -145,7 +145,14 @@ export async function listOrders(query) {
       {
         model: Delivery,
         as: "deliveries",
-        include: [{ model: GroupMember, as: "groupMember", attributes: ["id", "full_name", "phone"] }],
+        include: [
+          {
+            model: GroupMember,
+            as: "groupMember",
+            attributes: ["id", "full_name", "phone", "user_id"],
+            include: [{ model: User, as: "user", attributes: ["id", "profile_picture_url"] }],
+          },
+        ],
       },
     ],
     order: [["createdAt", "DESC"]],

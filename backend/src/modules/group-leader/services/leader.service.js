@@ -339,7 +339,7 @@ export async function getGroupMembers(groupId, user) {
       {
         model: User,
         as: "user",
-        attributes: ["id", "phone"],
+        attributes: ["id", "phone", "profile_picture_url"],
         required: false,
       },
     ],
@@ -355,6 +355,7 @@ export async function getGroupMembers(groupId, user) {
     id: m.id,
     full_name: m.full_name,
     phone: m.user?.phone || null,
+    profile_picture_url: m.user?.profile_picture_url || null,
     quantity: m.quantity,
     status: m.status,
     joined_at: m.joined_at,

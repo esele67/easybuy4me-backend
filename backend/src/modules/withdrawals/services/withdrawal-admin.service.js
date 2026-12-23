@@ -52,7 +52,12 @@ export async function detail(id) {
     decision_note: withdrawal.decision_note,
     reason: withdrawal.reason,
     group: { name: group.name, status: group.status },
-    member: { name: member.full_name, phone: member.phone, email: user?.email },
+    member: {
+      name: member.full_name,
+      phone: member.phone,
+      email: user?.email,
+      profile_picture_url: user?.profile_picture_url || null,
+    },
     account: user
       ? { bank_name: user.bank_name, account_name: user.account_name, account_number: user.account_number }
       : null,

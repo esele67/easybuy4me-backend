@@ -23,6 +23,7 @@ import {
 import deliveryService from "../../services/deliveryService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
+import PersonCell from "../../components/common/PersonCell";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
@@ -1388,12 +1389,20 @@ export default function Deliveries() {
       key: "member",
       label: "Member",
       render: (row) => (
-        <div className="text-left">
-          <p className="font-bold">{row.groupMember?.full_name || "—"}</p>
-          <p className={`mt-0.5 text-xs ${mutedCell}`}>
-            {row.groupMember?.phone || "—"}
-          </p>
-        </div>
+        <PersonCell
+          person={{
+            full_name: row.groupMember?.full_name,
+            profile_picture_url: row.groupMember?.user?.profile_picture_url,
+          }}
+          subtitle={row.groupMember?.phone || "—"}
+          details={[
+            ["Phone", row.groupMember?.phone || "Not provided"],
+            ["Group", row.groupMember?.group?.name],
+            ["Units", row.groupMember?.quantity],
+            ["Delivery address", row.delivery_address],
+            ["Account", row.groupMember?.user_id ? "Registered" : "No account"],
+          ]}
+        />
       ),
     },
     {

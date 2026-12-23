@@ -3,6 +3,7 @@ import { User } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import LogoutButton from "../common/LogoutButton";
+import UserAvatar from "../common/UserAvatar";
 import {
   MEMBER_TABS,
   SIDEBAR_SECONDARY,
@@ -167,9 +168,9 @@ export function MemberSidebar({
       </div>
 
       <div className="m-3 flex shrink-0 items-center gap-3 rounded-2xl bg-black/20 p-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#a30608] font-bold">
+        <UserAvatar user={user} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#a30608] font-bold">
           {initial}
-        </span>
+        </UserAvatar>
 
         <div className="min-w-0 flex-1" title={user?.email}>
           <p className="truncate text-sm font-bold">

@@ -7,6 +7,7 @@ import {
 import adminOpsService from "../../services/adminOpsService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
+import PersonCell from "../../components/common/PersonCell";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
@@ -426,11 +427,16 @@ export default function Reconciliation() {
                     {refunds.map((refund) => (
                       <div key={refund.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4">
                         <div className="min-w-0">
-                          <p className="font-bold text-text">{refund.member}</p>
-                          <p className="text-xs capitalize text-text-muted">
-                            {readable(refund.reason) || "refund"} · {refund.date}
-                            {refund.status === "confirmed" && ` · ${readable(refund.method)}${refund.reference ? ` · ${refund.reference}` : ""}`}
-                          </p>
+                          <PersonCell
+                            person={{ full_name: refund.member, profile_picture_url: refund.member_profile_picture_url }}
+                            subtitle={[
+                              readable(refund.reason) || "refund",
+                              refund.date,
+                              refund.status === "confirmed" && readable(refund.method),
+                              refund.status === "confirmed" && refund.reference,
+                            ].filter(Boolean).join(" · ")}
+                            details={[["Group", preview?.group?.name]]}
+                          />
                         </div>
                         <div className="flex items-center gap-3">
                           <StatusBadge status={refund.status} />

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Plus,
   X,
+  Eye,
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
@@ -15,6 +16,8 @@ import { useToast } from "../../context/ToastContext";
 import userService from "../../services/userService";
 import Table from "../../components/ui/Table";
 import Dropdown from "../../components/ui/Dropdown";
+import Modal from "../../components/ui/Modal";
+import UserAvatar from "../../components/common/UserAvatar";
 
 const PAGE_SIZE = 8;
 
@@ -75,6 +78,58 @@ function getInitials(name) {
       .map((part) => part[0])
       .join("")
       .toUpperCase() || "?"
+  );
+}
+
+const formatJoined = (value) => {
+  const date = value ? new Date(value) : null;
+
+  return date && !Number.isNaN(date.getTime())
+    ? date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "Not available";
+};
+
+// Read-only view of one person, opened from the table's View button.
+function UserDetails({ user }) {
+  const rows = [
+    ["Email", user.email],
+    ["Phone", user.phone || "Not provided"],
+    ["Role", formatText(user.role)],
+    ["Email verified", user.email_verified_at ? "Yes" : "No"],
+    ["Joined", formatJoined(user.createdAt || user.created_at)],
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <UserAvatar
+          user={user}
+          alt={`${user.full_name || "User"} profile picture`}
+          className="flex h-32 w-32 items-center justify-center rounded-full bg-blush text-3xl font-extrabold text-primary"
+        >
+          {getInitials(user.full_name)}
+        </UserAvatar>
+        <p className="break-words text-lg font-extrabold text-text">
+          {user.full_name || "Unnamed user"}
+        </p>
+        <StatusBadge status={user.status} />
+      </div>
+
+      <dl className="divide-y divide-line rounded-xl border border-line bg-white">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-4 px-4 py-3 text-sm">
+            <dt className="shrink-0 text-text-muted">{label}</dt>
+            <dd className="min-w-0 break-all text-right font-semibold text-text">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -142,6 +197,7 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [updatingUser, setUpdatingUser] = useState(null);
+  const [viewingId, setViewingId] = useState(null);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -207,6 +263,9 @@ export default function UsersPage() {
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const pagedUsers = filteredUsers.slice(pageStart, pageStart + PAGE_SIZE);
+
+  // Looked up by id so the details stay in step with role and status changes.
+  const viewing = users.find((user) => user.id === viewingId);
 
   const handleRoleChange = async (userId, role) => {
     const previousUsers = users;
@@ -297,9 +356,12 @@ export default function UsersPage() {
       label: "User",
       render: (user) => (
         <div className="flex items-center gap-3 text-left">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blush text-xs font-extrabold text-primary transition-colors group-hover/row:bg-white/20 group-hover/row:text-white">
+          <UserAvatar
+            user={user}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blush text-xs font-extrabold text-primary transition-colors group-hover/row:bg-white/20 group-hover/row:text-white"
+          >
             {getInitials(user.full_name)}
-          </span>
+          </UserAvatar>
           <div className="min-w-0">
             <p className="truncate font-bold">
               {user.full_name || "Unnamed user"}
@@ -350,17 +412,28 @@ export default function UsersPage() {
       headerClassName: "text-right",
       cellClassName: "text-right",
       render: (user) => (
-        <Dropdown
-          items={[
-            {
-              label: isActive(user) ? "Suspend account" : "Activate account",
-              icon: <Power size={16} />,
-              danger: isActive(user),
-              disabled: updatingUser === user.id,
-              onClick: () => handleStatusChange(user),
-            },
-          ]}
-        />
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setViewingId(user.id)}
+            aria-label={`View ${user.full_name || "user"}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-bold text-primary-dark transition hover:bg-blush"
+          >
+            <Eye size={15} />
+            View
+          </button>
+          <Dropdown
+            items={[
+              {
+                label: isActive(user) ? "Suspend account" : "Activate account",
+                icon: <Power size={16} />,
+                danger: isActive(user),
+                disabled: updatingUser === user.id,
+                onClick: () => handleStatusChange(user),
+              },
+            ]}
+          />
+        </div>
       ),
     },
   ];
@@ -673,6 +746,15 @@ export default function UsersPage() {
           </div>
         )}
       </section>
+
+      <Modal
+        isOpen={Boolean(viewing)}
+        onClose={() => setViewingId(null)}
+        title="User details"
+        size="sm"
+      >
+        {viewing && <UserDetails user={viewing} />}
+      </Modal>
     </div>
   );
 }

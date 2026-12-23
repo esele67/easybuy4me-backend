@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Bell, ChevronLeft } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
+import UserAvatar from "../common/UserAvatar";
 import { getRouteMeta } from "./memberNav";
 import { firstNameOf, getGreeting } from "../../utils/memberFormat";
 
@@ -123,7 +124,12 @@ export default function MemberHeader({ unread = 0 }) {
               aria-label="My account"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-dark text-[15px] font-bold text-white transition active:scale-95"
             >
-              {initialsOf(user)}
+              <UserAvatar
+                user={user}
+                className="flex h-full w-full items-center justify-center rounded-full"
+              >
+                {initialsOf(user)}
+              </UserAvatar>
             </Link>
           )}
         </div>
@@ -155,9 +161,9 @@ export default function MemberHeader({ unread = 0 }) {
             className="flex items-center gap-3"
             aria-label="My account"
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-dark font-bold text-white">
+            <UserAvatar user={user} className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-dark font-bold text-white">
               {initialsOf(user)}
-            </span>
+            </UserAvatar>
             <span className="max-w-40 truncate text-sm font-bold">
               {user?.full_name}
             </span>

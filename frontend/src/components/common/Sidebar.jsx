@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
+  Database,
   FileText,
   Handshake,
   LayoutGrid,
@@ -15,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import LogoutButton from "./LogoutButton";
+import UserAvatar from "./UserAvatar";
 
 const sharedMenu = (base) => [
   { label: "Dashboard", path: `${base}/dashboard`, icon: LayoutGrid },
@@ -38,6 +40,7 @@ const menus = {
     { label: "Withdrawals", path: "/admin/withdrawals", icon: Wallet },
     { label: "Reconciliation", path: "/admin/reconciliation", icon: Handshake },
     { label: "Group Settings", path: "/admin/group-settings", icon: Settings2 },
+    { label: "Data Management", path: "/admin/data-management", icon: Database },
   ],
   group_leader: sharedMenu("/group-leader"),
   member: sharedMenu("/member"),
@@ -173,9 +176,9 @@ function SidebarContent({ user, displayRole, navigation, onClose, mobile }) {
 
       {/* User and logout */}
       <div className="m-3 flex shrink-0 items-center gap-3 rounded-2xl bg-black/20 p-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#a30608] font-bold">
+        <UserAvatar user={user} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#a30608] font-bold">
           {initial}
-        </span>
+        </UserAvatar>
 
         <div className="min-w-0 flex-1" title={user?.email}>
           <p className="truncate text-sm font-bold">

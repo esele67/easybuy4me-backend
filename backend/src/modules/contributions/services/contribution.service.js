@@ -210,12 +210,13 @@ const adminListInclude = () => [
         as: "group",
         attributes: ["id", "name", "bulk_price"],
       },
+      { model: User, as: "user", attributes: ["id", "profile_picture_url"] },
     ],
   },
   {
     model: User,
     as: "submitter",
-    attributes: ["id", "full_name", "email"],
+    attributes: ["id", "full_name", "email", "profile_picture_url"],
   },
 ];
 
@@ -472,12 +473,13 @@ export async function getGroupContributions(groupId, query) {
             as: "group",
             attributes: ["id", "name", "bulk_price"],
           },
+          { model: User, as: "user", attributes: ["id", "profile_picture_url"] },
         ],
       },
       {
         model: User,
         as: "submitter",
-        attributes: ["id", "full_name", "email"],
+        attributes: ["id", "full_name", "email", "profile_picture_url"],
       },
     ],
     order: [["createdAt", "DESC"]],

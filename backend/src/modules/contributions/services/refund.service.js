@@ -92,7 +92,10 @@ const refundInclude = () => [
     model: GroupMember,
     as: "groupMember",
     attributes: ["id", "full_name", "phone", "status", "user_id"],
-    include: [{ model: PurchasingGroup, as: "group", attributes: ["id", "name"] }],
+    include: [
+      { model: PurchasingGroup, as: "group", attributes: ["id", "name"] },
+      { model: User, as: "user", attributes: ["id", "profile_picture_url"] },
+    ],
   },
   {
     model: WithdrawalRequest,

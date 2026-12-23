@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import AccountTabs from "../../components/account/AccountTabs";
+import ProfilePicture from "../../components/account/ProfilePicture";
 import StatusBadge from "../../components/account/StatusBadge";
 import { AuthError } from "../../components/auth/AuthControls";
 import { useAuth } from "../../context/AuthContext";
@@ -136,6 +137,19 @@ export default function MyProfile() {
           </button>
         </p>
       )}
+
+      <section className={accountCard}>
+        <ProfilePicture
+          initials={savedName.trim().charAt(0).toUpperCase() || "U"}
+          primaryClassName={primaryButton}
+          secondaryClassName={secondaryButton}
+        >
+          <h2 className="text-lg font-extrabold text-text">Profile picture</h2>
+          <p className="mt-1 text-sm text-text-muted">
+            JPEG, PNG or WebP, up to 5 MB.
+          </p>
+        </ProfilePicture>
+      </section>
 
       <section className={accountCard}>
         <h2 className="text-lg font-extrabold text-text">

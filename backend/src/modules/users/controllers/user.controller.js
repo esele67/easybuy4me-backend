@@ -1,10 +1,14 @@
-
 import {
   listUsers,
   createUser,
   updateUserRole,
   updateUserStatus,
 } from "../services/user.service.js";
+
+import {
+  setProfilePicture,
+  removeProfilePicture,
+} from "../services/profilePicture.service.js";
 
 import {
   createUserSchema,
@@ -61,6 +65,27 @@ export async function changeUserStatus(req, res) {
   res.json({
     success: true,
     message: "User status updated",
+    data: { user },
+  });
+}
+
+// The user id always comes from the access token, never from the request.
+export async function uploadMyProfilePicture(req, res) {
+  const user = await setProfilePicture(req.user.id, req.file);
+
+  res.json({
+    success: true,
+    message: "Profile picture updated",
+    data: { user },
+  });
+}
+
+export async function removeMyProfilePicture(req, res) {
+  const user = await removeProfilePicture(req.user.id);
+
+  res.json({
+    success: true,
+    message: "Profile picture removed",
     data: { user },
   });
 }

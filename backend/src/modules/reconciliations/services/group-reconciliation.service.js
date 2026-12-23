@@ -8,6 +8,7 @@ import {
   OrderReconciliation,
   Product,
   PurchasingGroup,
+  User,
 } from "../../../models/index.js";
 import { GroupReconciliation } from "../../../models/groupReconciliation.js";
 import ApiError from "../../../utils/ApiError.js";
@@ -27,7 +28,11 @@ export async function preview(groupId, transaction) {
   const group = await PurchasingGroup.findByPk(groupId, { transaction });
   if (!group) throw new ApiError(404, "Purchasing group not found.");
 
-  const members = await GroupMember.findAll({ where: { group_id: group.id }, transaction });
+  const members = await GroupMember.findAll({
+    where: { group_id: group.id },
+    include: [{ model: User, as: "user", attributes: ["id", "profile_picture_url"] }],
+    transaction,
+  });
   const ids = members.map((m) => m.id);
   const records = await Contribution.findAll({
     where: { group_member_id: ids, status: ["confirmed", "pending"] },
@@ -82,6 +87,9 @@ export async function preview(groupId, transaction) {
       .map((r) => ({
         id: r.id,
         member: members.find((m) => Number(m.id) === Number(r.group_member_id))?.full_name,
+        member_profile_picture_url:
+          members.find((m) => Number(m.id) === Number(r.group_member_id))?.user
+            ?.profile_picture_url || null,
         amount: r.amount,
         status: r.status,
         method: r.method,

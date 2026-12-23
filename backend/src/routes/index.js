@@ -14,6 +14,7 @@ import dashboardRoutes from "../modules/dashboard/routes/dashboard.routes.js";
 import resolutionRoutes from "../modules/withdrawals/routes/resolution.routes.js";
 import notificationRoutes from "../modules/notifications/routes/notification.routes.js";
 import groupLeaderRoutes from "../modules/group-leader/routes/group-leader.routes.js";
+import dataCleanupRoutes from "../modules/admin/routes/dataCleanup.routes.js";
 
 const router = Router();
 
@@ -40,5 +41,6 @@ router.use("/dashboard", dashboardRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/withdrawal-resolutions", resolutionRoutes);
 router.use("/group-leader", groupLeaderRoutes);
+router.use("/admin/data-management", dataCleanupRoutes);
 
 export default router;

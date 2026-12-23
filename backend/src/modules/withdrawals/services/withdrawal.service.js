@@ -205,14 +205,14 @@ export async function listWithdrawalRequests(query) {
           {
             model: User,
             as: "user",
-            attributes: ["id", "full_name", "email", "phone"],
+            attributes: ["id", "full_name", "email", "phone", "profile_picture_url"],
           },
         ],
       },
       {
         model: User,
         as: "decidedBy",
-        attributes: ["id", "full_name", "email"],
+        attributes: ["id", "full_name", "email", "profile_picture_url"],
       },
     ],
     order: [["requested_at", "ASC"]],
@@ -752,14 +752,14 @@ export async function listOverdueWithdrawals(query) {
           {
             model: User,
             as: "user",
-            attributes: ["id", "full_name", "email", "phone"],
+            attributes: ["id", "full_name", "email", "phone", "profile_picture_url"],
           },
         ],
       },
       {
         model: User,
         as: "decidedBy",
-        attributes: ["id", "full_name", "email"],
+        attributes: ["id", "full_name", "email", "profile_picture_url"],
       },
     ],
     order: [["replacement_deadline", "ASC"]],

@@ -97,6 +97,15 @@ export const User = sequelize.define("User", {
   account_number: {
     type: DataTypes.STRING(20),
     allowNull: true
+  },
+  profile_picture_url: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  // Cloudinary id of the picture above, needed to delete or replace it.
+  profile_picture_public_id: {
+    type: DataTypes.STRING(255),
+    allowNull: true
   }
 }, {
   ...defineOptions("users"),
@@ -110,7 +119,8 @@ export const User = sequelize.define("User", {
         "password_hash",
         "google_id",
         "password_reset_token_hash",
-        "password_reset_expires_at"
+        "password_reset_expires_at",
+        "profile_picture_public_id"
       ]
     }
   }

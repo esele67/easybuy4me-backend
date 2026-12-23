@@ -40,6 +40,7 @@ import Deliveries from "./pages/admin/Deliveries";
 import Withdrawals from "./pages/admin/Withdrawals";
 import Reconciliation from "./pages/admin/Reconciliation";
 import GroupSettings from "./pages/admin/GroupSettings";
+import DataManagement from "./pages/admin/DataManagement";
 
 import GroupLeaderDashboard from "./pages/group-leader/Dashboard";
 import LeaderBrowseProducts from "./pages/group-leader/BrowseProducts";
@@ -241,6 +242,7 @@ function AppRoutes() {
             <Route path="withdrawals" element={<Withdrawals />} />
             <Route path="reconciliation" element={<Reconciliation />} />
             <Route path="group-settings" element={<GroupSettings />} />
+            <Route path="data-management" element={<DataManagement />} />
           </Route>
         </Route>
 

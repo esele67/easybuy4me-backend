@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import authService from "../services/authService";
+import userService from "../services/userService";
 import { setRefreshHandler } from "../services/api";
 import tokenStorage from "../services/tokenStorage";
 
@@ -87,6 +88,26 @@ export function AuthProvider({ children }) {
     return updatedUser;
   };
 
+  // Profile picture changes replace the user held here, so every header and
+  // sidebar updates at once. Ignored if that account has since signed out.
+  const applyPictureChange = (response) => {
+    const updatedUser = response.data.user;
+
+    setUser((current) =>
+      current && updatedUser && current.id === updatedUser.id
+        ? updatedUser
+        : current
+    );
+
+    return updatedUser;
+  };
+
+  const uploadProfilePicture = async (file) =>
+    applyPictureChange(await userService.uploadProfilePicture(file));
+
+  const removeProfilePicture = async () =>
+    applyPictureChange(await userService.removeProfilePicture());
+
   const logout = async () => {
     try {
       if (tokenStorage.get("accessToken")) {
@@ -163,6 +184,8 @@ export function AuthProvider({ children }) {
         syncUser,
         updateProfile,
         updateMyPhone,
+        uploadProfilePicture,
+        removeProfilePicture,
         logout,
       }}
     >

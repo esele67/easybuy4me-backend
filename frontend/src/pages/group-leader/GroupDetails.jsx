@@ -21,6 +21,7 @@ import ReviewActions from "../../components/groups/ReviewActions";
 import GroupActions from "../../components/groups/GroupActions";
 import WithdrawalResolution from "../../components/groups/WithdrawalResolution";
 import Skeleton from "../../components/ui/Skeleton";
+import UserAvatar from "../../components/common/UserAvatar";
 import {
   Card,
   EmptyState,
@@ -313,8 +314,14 @@ function LeaderGroup({ id, overview, details, onChanged }) {
                   key={member.id}
                   className="-mx-4 space-y-2 border-b border-line/70 px-4 py-3.5 last:border-b-0"
                 >
-                  <div className="flex justify-between gap-3">
-                    <p className="text-sm font-bold text-text">{member.full_name}</p>
+                  <div className="flex items-center gap-3">
+                    <UserAvatar
+                      user={member}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blush text-sm font-extrabold text-primary-dark"
+                    >
+                      {String(member.full_name || "?").charAt(0).toUpperCase()}
+                    </UserAvatar>
+                    <p className="min-w-0 flex-1 break-words text-sm font-bold text-text">{member.full_name}</p>
                     <StatusPill status={member.status} />
                   </div>
 

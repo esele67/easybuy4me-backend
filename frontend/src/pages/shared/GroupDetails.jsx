@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, RefreshCw } from "lucide-react";
 
 import memberService from "../../services/memberService";
 import ProductThumb from "../../components/ui/ProductThumb";
+import UserAvatar from "../../components/common/UserAvatar";
 import Skeleton from "../../components/ui/Skeleton";
 import ReviewActions from "../../components/groups/ReviewActions";
 import GroupActions from "../../components/groups/GroupActions";
@@ -56,8 +57,14 @@ function MemberRow({ member }) {
 
   return (
     <li className="rounded-2xl border border-line bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-start gap-3">
+        <UserAvatar
+          user={member}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blush text-sm font-extrabold text-primary-dark"
+        >
+          {String(member.full_name || "?").charAt(0).toUpperCase()}
+        </UserAvatar>
+        <div className="min-w-0 flex-1">
           <p className="break-words font-bold text-text">
             {member.full_name}
             {member.is_you && " (you)"}

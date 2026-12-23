@@ -16,6 +16,7 @@ import {
 import contributionService from "../../services/contributionService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
+import PersonCell from "../../components/common/PersonCell";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
@@ -363,14 +364,19 @@ export default function Contributions() {
       key: "member",
       label: "Member",
       render: (item) => (
-        <div className="text-left">
-          <p className="font-bold">
-            {item.groupMember?.full_name || "Unknown member"}
-          </p>
-          <p className={`mt-0.5 text-xs ${mutedCell}`}>
-            {item.groupMember?.phone || "No phone number"}
-          </p>
-        </div>
+        <PersonCell
+          person={{
+            full_name: item.groupMember?.full_name,
+            profile_picture_url: item.groupMember?.user?.profile_picture_url,
+          }}
+          subtitle={item.groupMember?.phone || "No phone number"}
+          details={[
+            ["Phone", item.groupMember?.phone || "Not provided"],
+            ["Group", item.groupMember?.group?.name],
+            ["Units", item.groupMember?.quantity],
+            ["Account", item.groupMember?.user_id ? "Registered" : "No account"],
+          ]}
+        />
       ),
     },
     {

@@ -64,7 +64,7 @@ function generateTokens(user) {
 
 // NOTE: pass a user loaded with User.unscoped() (or just created) so that
 // has_password is accurate. The default scope hides password_hash.
-function publicUser(user) {
+export function publicUser(user) {
   return {
     id: user.id,
     full_name: user.full_name,
@@ -72,6 +72,7 @@ function publicUser(user) {
     phone: user.phone,
     role: user.role,
     status: user.status,
+    profile_picture_url: user.profile_picture_url ?? null,
     has_password: Boolean(user.password_hash),
     // Sequelize exposes the timestamp as createdAt.
     created_at: user.createdAt ?? user.created_at,

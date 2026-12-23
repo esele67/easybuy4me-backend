@@ -1,9 +1,9 @@
-
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Pencil } from "lucide-react";
 
 import AccountNav from "../../components/member/AccountNav";
 import AppearanceCard from "../../components/member/AppearanceCard";
+import ProfilePicture from "../../components/account/ProfilePicture";
 import Modal from "../../components/ui/Modal";
 import {
   Card,
@@ -140,11 +140,12 @@ export default function MemberProfile() {
       <div className="space-y-6">
         <ErrorBanner message={loadError} onRetry={load} />
 
-        <Card className="flex items-center gap-4 p-5">
-          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-dark text-2xl font-extrabold text-white">
-            {initial}
-          </span>
-          <div className="min-w-0 flex-1">
+        <Card className="p-5">
+          <ProfilePicture
+            initials={initial}
+            primaryClassName={primaryButtonClass}
+            secondaryClassName={secondaryButtonClass}
+          >
             <p className="break-words text-lg font-extrabold text-text">
               {savedName || "Member"}
             </p>
@@ -158,7 +159,7 @@ export default function MemberProfile() {
                 </Pill>
               </div>
             )}
-          </div>
+          </ProfilePicture>
         </Card>
 
         <section>

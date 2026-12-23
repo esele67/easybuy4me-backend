@@ -27,7 +27,10 @@ const latestReview = (groupId) =>
 export async function getGroupDetails(groupId, user) {
   const findGroup = () =>
     PurchasingGroup.findByPk(groupId, {
-      include: [productInclude, { model: User, as: "leader", attributes: ["id", "full_name"] }],
+      include: [
+        productInclude,
+        { model: User, as: "leader", attributes: ["id", "full_name", "profile_picture_url"] },
+      ],
     });
 
   let group = await findGroup();
@@ -76,12 +79,20 @@ export async function getGroupDetails(groupId, user) {
     return netPaid.get(Number(m.id)).greaterThan(0) ? "partially_paid" : "yet_to_pay";
   };
 
+  // Members without an account have no picture and keep their initials.
+  const accounts = await User.findAll({
+    where: { id: all.map((m) => m.user_id).filter(Boolean) },
+    attributes: ["id", "profile_picture_url"],
+  });
+  const pictureOf = new Map(accounts.map((u) => [Number(u.id), u.profile_picture_url]));
+
   // Money fields are only added for the leader, admins, or the member's own row.
   const members = (seesAmounts ? all : current).map((m) => {
     const isYou = Number(m.user_id) === Number(user.id);
     const row = {
       id: m.id,
       full_name: m.full_name,
+      profile_picture_url: pictureOf.get(Number(m.user_id)) || null,
       quantity: m.quantity,
       membership_status: m.status,
       payment_status: paymentStatus(m),
@@ -162,6 +173,7 @@ export async function getGroupDetails(groupId, user) {
       target_quantity: Number(group.target_quantity),
       payment_deadline: group.payment_deadline,
       leader_name: group.leader?.full_name || null,
+      leader_profile_picture_url: group.leader?.profile_picture_url || null,
       product: group.product,
     },
     summary: {

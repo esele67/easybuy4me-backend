@@ -20,6 +20,10 @@ import { currentTerms } from "../../group-leader/services/terms.service.js";
 
 const adminRoles = ["admin", "super_admin"];
 
+// Archived groups stay in the database but are left out of the normal lists.
+const notArchived = () =>
+  sequelize.literal("`PurchasingGroup`.`archived_at` IS NULL");
+
 export async function createPurchasingGroup(data, currentUser) {
   if (!["member", "group_leader", ...adminRoles].includes(currentUser.role)) {
     throw new ApiError(403, "You are not permitted to create purchasing groups.");
@@ -162,6 +166,8 @@ export async function listPurchasingGroups(query, currentUser) {
     ];
   }
 
+  where[Op.and] = notArchived();
+
   const { rows, count } = await PurchasingGroup.findAndCountAll({
     where,
     include: [
@@ -196,6 +202,7 @@ export async function getPurchasingGroup(groupId) {
     where: {
       id: groupId,
       visibility: "everyone",
+      [Op.and]: notArchived(),
     },
     include: [
       {

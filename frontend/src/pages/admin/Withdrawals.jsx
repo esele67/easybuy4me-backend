@@ -9,6 +9,7 @@ import settlementService from "../../services/settlementService";
 import resolutionService from "../../services/resolutionService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
+import PersonCell from "../../components/common/PersonCell";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
@@ -516,6 +517,11 @@ function RefundModal({ refund, onClose, onChanged, run }) {
   );
 }
 
+const memberPerson = (item) => ({
+  full_name: item.groupMember?.full_name,
+  profile_picture_url: item.groupMember?.user?.profile_picture_url,
+});
+
 export default function Withdrawals() {
   const { showToast } = useToast();
   const getProduct = useProductLookup();
@@ -603,6 +609,11 @@ export default function Withdrawals() {
   };
 
   const changeTab = (next) => {
+    // Clear the old tab's rows so they are never drawn with the new tab's columns.
+    if (next !== tab) {
+      setRows([]);
+      setLoading(true);
+    }
     setTab(next);
     setStatus("");
     setPage(1);
@@ -616,10 +627,16 @@ export default function Withdrawals() {
 
   const requestColumns = [
     { key: "member", label: "Member", render: (item) => (
-      <div className="text-left">
-        <p className="font-bold">{item.groupMember?.full_name || "Unknown member"}</p>
-        <p className={`mt-0.5 text-xs ${mutedCell}`}>{item.groupMember?.user?.email || item.groupMember?.phone || "No contact"}</p>
-      </div>
+      <PersonCell
+        person={memberPerson(item)}
+        subtitle={item.groupMember?.user?.email || item.groupMember?.phone || "No contact"}
+        details={[
+          ["Email", item.groupMember?.user?.email],
+          ["Phone", item.groupMember?.phone || item.groupMember?.user?.phone || "Not provided"],
+          ["Group", item.groupMember?.group?.name],
+          ["Account", item.groupMember?.user_id ? "Registered" : "No account"],
+        ]}
+      />
     ) },
     { key: "group", label: "Product / group", render: (item) => (
       <div className="flex items-center gap-3 text-left">
@@ -636,12 +653,26 @@ export default function Withdrawals() {
   ];
   const resolutionColumns = [
     { key: "ref", label: "Request", render: (item) => <span className="font-bold">{item.reference}</span> },
-    { key: "member", label: "Member", render: (item) => item.member.name },
+    { key: "member", label: "Member", render: (item) => (
+      <PersonCell
+        person={{ full_name: item.member.name, profile_picture_url: item.member.profile_picture_url }}
+        details={[["Phone", item.member.phone || "Not provided"], ["Group", item.group.name]]}
+      />
+    ) },
     { key: "group", label: "Group", render: (item) => item.group.name },
     { key: "status", label: "Status", render: (item) => <Badge status={item.status} /> },
   ];
   const refundColumns = [
-    { key: "member", label: "Member", render: (item) => <span className="font-bold">{item.groupMember?.full_name}</span> },
+    { key: "member", label: "Member", render: (item) => (
+      <PersonCell
+        person={memberPerson(item)}
+        details={[
+          ["Phone", item.groupMember?.phone || "Not provided"],
+          ["Group", item.groupMember?.group?.name],
+          ["Account", item.groupMember?.user_id ? "Registered" : "No account"],
+        ]}
+      />
+    ) },
     { key: "group", label: "Group", render: (item) => item.groupMember?.group?.name },
     { key: "amount", label: "Amount", render: (item) => <span className="font-bold">{money(item.amount)}</span> },
     { key: "reason", label: "Type", render: (item) => <span className="capitalize">{KIND_LABELS[item.kind] || readable(item.reason)}</span> },

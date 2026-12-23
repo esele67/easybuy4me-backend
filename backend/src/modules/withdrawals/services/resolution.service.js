@@ -52,6 +52,9 @@ async function view(resolution, withHistory = false) {
     WithdrawalRequest.findByPk(resolution.withdrawal_request_id),
     User.findByPk(resolution.submitted_by),
   ]);
+  const account = member.user_id
+    ? await User.findByPk(member.user_id, { attributes: ["id", "profile_picture_url"] })
+    : null;
   const { records, ...money } = await finances(member, withdrawal);
   const pendingRefunds = records.filter((r) => r.type === "refund" && r.status === "pending");
 
@@ -72,6 +75,7 @@ async function view(resolution, withHistory = false) {
     member: {
       name: member.full_name,
       phone: member.phone,
+      profile_picture_url: account?.profile_picture_url || null,
       membership_id: member.id,
       status: member.status,
       terms_accepted_at: member.terms_accepted_at,

@@ -14,6 +14,7 @@ import {
 
 import memberService from "../../services/memberService";
 import ProductThumb from "../../components/ui/ProductThumb";
+import UserAvatar from "../../components/common/UserAvatar";
 import Skeleton from "../../components/ui/Skeleton";
 import ReviewActions from "../../components/groups/ReviewActions";
 import GroupActions from "../../components/groups/GroupActions";
@@ -132,15 +133,17 @@ function AmountLine({ label, value, tone = "text-text" }) {
   );
 }
 
-function Avatar({ name, highlight = false }) {
+// The member's profile picture, or their initial when they have none.
+function Avatar({ member, highlight = false }) {
   return (
-    <span
+    <UserAvatar
+      user={member}
       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${
         highlight ? "bg-primary-dark text-white" : "bg-blush text-primary-dark"
       }`}
     >
-      {String(name || "?").charAt(0).toUpperCase()}
-    </span>
+      {String(member.full_name || "?").charAt(0).toUpperCase()}
+    </UserAvatar>
   );
 }
 
@@ -152,7 +155,7 @@ function MyMembershipCard({ member, canPay, membershipId }) {
   return (
     <Card className="p-4">
       <div className="flex items-center gap-3">
-        <Avatar name={member.full_name} highlight />
+        <Avatar member={member} highlight />
         <div className="min-w-0 flex-1">
           <p className="break-words text-sm font-bold text-text">
             {member.full_name} (you)
@@ -217,7 +220,7 @@ function MemberRow({ member, isCreator }) {
   return (
     <li className={`px-4 py-3.5 ${inactive ? "opacity-60" : ""}`}>
       <div className="flex items-start gap-3">
-        <Avatar name={member.full_name} highlight={member.is_you} />
+        <Avatar member={member} highlight={member.is_you} />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

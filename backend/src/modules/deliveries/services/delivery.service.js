@@ -16,7 +16,10 @@ const deliveryIncludes = [
   {
     model: GroupMember,
     as: "groupMember",
-    include: [{ model: PurchasingGroup, as: "group" }],
+    include: [
+      { model: PurchasingGroup, as: "group" },
+      { model: User, as: "user", attributes: ["id", "profile_picture_url"] },
+    ],
   },
   {
     model: Order,
@@ -29,14 +32,14 @@ const deliveryIncludes = [
       {
         model: User,
         as: "recordedBy",
-        attributes: ["id", "full_name", "email"],
+        attributes: ["id", "full_name", "email", "profile_picture_url"],
       },
     ],
   },
   {
     model: User,
     as: "agent",
-    attributes: ["id", "full_name", "email", "phone"],
+    attributes: ["id", "full_name", "email", "phone", "profile_picture_url"],
   },
 ];
 
