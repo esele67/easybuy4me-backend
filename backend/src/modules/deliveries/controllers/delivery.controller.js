@@ -47,9 +47,15 @@ export const getAssignedDeliveries = asyncHandler(async (req, res) => {
 });
 
 export const getDeliveries = asyncHandler(async (req, res) => {
-  const { fee, ...rest } = req.query;
+  const { fee, issues, ...rest } = req.query;
+  // The validator predates this status, so it is applied after validation.
+  const openIssues = rest.status === "issue_reported";
+  if (openIssues) delete rest.status;
+
   const query = validate(deliveryQuerySchema, rest);
-  const result = await deliveryService.listDeliveries(query, fee);
+  if (openIssues) query.status = "issue_reported";
+
+  const result = await deliveryService.listDeliveries(query, fee, issues);
 
   res.json({
     success: true,

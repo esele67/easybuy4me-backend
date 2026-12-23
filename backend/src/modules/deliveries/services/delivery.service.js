@@ -16,6 +16,8 @@ import ApiError from "../../../utils/ApiError.js";
 import {
   announceFeeConfirmed,
   announceFeeSet,
+  pickupAddress,
+  safeNotify,
 } from "./delivery-fee.service.js";
 
 const deliveryIncludes = [
@@ -24,7 +26,7 @@ const deliveryIncludes = [
     as: "groupMember",
     include: [
       { model: PurchasingGroup, as: "group" },
-      { model: User, as: "user", attributes: ["id", "profile_picture_url"] },
+      { model: User, as: "user", attributes: ["id", "role", "profile_picture_url"] },
     ],
   },
   {
@@ -57,6 +59,7 @@ const deliveryIncludes = [
 // Payment attempts are for administrators only.
 const adminIncludes = [
   ...deliveryIncludes,
+  { model: User, as: "receiptConfirmedBy", attributes: ["id", "full_name"] },
   {
     model: DeliveryFeePayment,
     as: "feePayments",
@@ -133,12 +136,18 @@ const feeFilters = {
   confirmed: { fee_status: "paid", fee_confirmed_at: { [Op.ne]: null } },
 };
 
-export async function listDeliveries(query, fee) {
+export async function listDeliveries(query, fee, issues) {
   const where = {};
 
   if (query.status) where.status = query.status;
   if (query.method) where.method = query.method;
   if (Object.hasOwn(feeFilters, fee)) Object.assign(where, feeFilters[fee]);
+
+  // Resolved complaints: there is a history, and nothing is open now.
+  if (issues === "resolved") {
+    where.issue_history = { [Op.ne]: null };
+    where.status = { [Op.ne]: "issue_reported" };
+  }
 
   const page = query.page || 1;
   const limit = query.limit || 20;
@@ -146,7 +155,7 @@ export async function listDeliveries(query, fee) {
   const { rows, count } = await Delivery.findAndCountAll({
     where,
     include: adminIncludes,
-    order: [["createdAt", "DESC"]],
+    order: [[issues || query.status === "issue_reported" ? "updatedAt" : "createdAt", "DESC"]],
     limit,
     offset: (page - 1) * limit,
     distinct: true,
@@ -154,6 +163,7 @@ export async function listDeliveries(query, fee) {
 
   return {
     deliveries: rows,
+    open_issues: await Delivery.count({ where: { status: "issue_reported" } }),
     pagination: {
       page,
       limit,
@@ -547,7 +557,7 @@ export async function updateDeliveryFee(deliveryId, amount) {
   const { delivery, announce } = await sequelize.transaction(async (transaction) => {
     const delivery = await getDelivery(deliveryId, transaction, true);
 
-    if (delivery.status === "completed" || delivery.status === "cancelled") {
+    if (["completed", "cancelled", "issue_reported"].includes(delivery.status)) {
       throw new ApiError(400, "This delivery can no longer be changed.");
     }
 
@@ -611,14 +621,15 @@ async function assertCanMarkReady(delivery, transaction) {
   if (usableQuantity !== Number(delivery.quantity_expected)) {
     throw new ApiError(
       400,
-      "Delivery cannot be marked ready until all expected units have been received in good condition or replaced."
+      "Delivery cannot move on until all expected units have been received in good condition or replaced."
     );
   }
 }
 
 /**
  * Admin's operational confirmation of a fee Paystack has ALREADY verified.
- * It never marks anything as paid.
+ * It never marks anything as paid. A home delivery goes straight out for
+ * delivery; a pickup becomes ready for collection.
  */
 export async function confirmDeliveryFee(deliveryId, admin) {
   await sequelize.transaction(async (transaction) => {
@@ -626,13 +637,17 @@ export async function confirmDeliveryFee(deliveryId, admin) {
     const order = await Order.findByPk(delivery.order_id, { transaction });
 
     if (
-      ["completed", "cancelled"].includes(delivery.status) ||
+      ["completed", "cancelled", "issue_reported"].includes(delivery.status) ||
       order.status === "cancelled"
     ) {
       throw new ApiError(400, "This delivery can no longer be changed.");
     }
 
-    if (delivery.fee_confirmed_at) {
+    const pending = delivery.status === "pending";
+    // Confirmed earlier but never moved on (fees paid before this workflow).
+    const confirmedEarlier = Boolean(delivery.fee_confirmed_at);
+
+    if (confirmedEarlier && !pending) {
       throw new ApiError(409, "This delivery fee is already confirmed.");
     }
 
@@ -640,36 +655,112 @@ export async function confirmDeliveryFee(deliveryId, admin) {
       throw new ApiError(400, "The delivery fee has not been paid.");
     }
 
-    const verified = await DeliveryFeePayment.findOne({
-      where: {
-        delivery_id: delivery.id,
-        reference: delivery.fee_reference,
-        status: "success",
-      },
-      transaction,
-    });
+    if (!confirmedEarlier) {
+      const verified = await DeliveryFeePayment.findOne({
+        where: {
+          delivery_id: delivery.id,
+          reference: delivery.fee_reference,
+          status: "success",
+        },
+        transaction,
+      });
 
-    if (!verified) {
-      throw new ApiError(
-        400,
-        "There is no verified Paystack payment for this delivery fee."
-      );
+      if (!verified) {
+        throw new ApiError(
+          400,
+          "There is no verified Paystack payment for this delivery fee."
+        );
+      }
     }
 
-    const pending = delivery.status === "pending";
     if (pending) await assertCanMarkReady(delivery, transaction);
+
+    let status = delivery.status;
+    if (delivery.method === "delivery") status = "out_for_delivery";
+    else if (pending) status = "ready";
 
     await delivery.update(
       {
-        fee_confirmed_at: new Date(),
-        fee_confirmed_by: admin.id,
-        ...(pending ? { status: "ready" } : {}),
+        status,
+        ...(confirmedEarlier
+          ? {}
+          : { fee_confirmed_at: new Date(), fee_confirmed_by: admin.id }),
       },
       { transaction }
     );
   });
 
   await announceFeeConfirmed(deliveryId);
+
+  return Delivery.findByPk(deliveryId, { include: adminIncludes });
+}
+
+/**
+ * Admin closes a complaint. "retry" hands it back to the customer to confirm;
+ * "completed" is for a problem that has genuinely been sorted out. The
+ * original complaint stays in the history either way.
+ */
+export async function resolveDeliveryIssue(deliveryId, { outcome, note }, admin) {
+  const { userId, groupId, number } = await sequelize.transaction(
+    async (transaction) => {
+      const delivery = await getDelivery(deliveryId, transaction, true);
+      const history = delivery.issue_history;
+      const open = history.at(-1);
+
+      if (delivery.status !== "issue_reported" || !open || open.resolved_at) {
+        throw new ApiError(409, "There is no open issue on this delivery.");
+      }
+
+      const resolver = await User.findByPk(admin.id, {
+        attributes: ["full_name"],
+        transaction,
+      });
+      const now = new Date();
+      let status = "completed";
+      if (outcome === "retry") {
+        status = delivery.method === "pickup" ? "ready" : "out_for_delivery";
+      }
+
+      await delivery.update(
+        {
+          status,
+          ...(status === "completed" ? { completed_at: now } : {}),
+          issue_history: [
+            ...history.slice(0, -1),
+            {
+              ...open,
+              outcome,
+              resolution: note,
+              resolved_at: now.toISOString(),
+              resolved_by: admin.id,
+              resolved_by_name: resolver?.full_name || null,
+            },
+          ],
+        },
+        { transaction }
+      );
+
+      const member = await GroupMember.findByPk(delivery.group_member_id, {
+        transaction,
+      });
+
+      return {
+        userId: member?.user_id,
+        groupId: member?.group_id,
+        number: history.length,
+      };
+    }
+  );
+
+  await safeNotify(userId, {
+    groupId,
+    title: "Your delivery issue has been resolved",
+    message:
+      outcome === "retry"
+        ? "We have looked into your report. Please open My deliveries and confirm once you receive your goods."
+        : "We have resolved your report and marked your delivery completed. Open My deliveries for details.",
+    key: `delivery-issue-resolved:${deliveryId}:${number}`,
+  });
 
   return Delivery.findByPk(deliveryId, { include: adminIncludes });
 }
@@ -705,8 +796,11 @@ export async function assignDeliveryAgent(deliveryId, agentId) {
   });
 }
 
+// The only manual moves left: Admin readying a FREE pickup, and an assigned
+// agent completing a home delivery. Everything else happens through fee
+// confirmation, the customer, or issue resolution.
 export async function updateDeliveryStatus(deliveryId, status, user) {
-  return sequelize.transaction(async (transaction) => {
+  const delivery = await sequelize.transaction(async (transaction) => {
     const delivery = await getDelivery(deliveryId, transaction, true);
 
     if (user.role === "delivery_agent") {
@@ -714,58 +808,24 @@ export async function updateDeliveryStatus(deliveryId, status, user) {
         throw new ApiError(403, "This delivery is not assigned to you.");
       }
 
-      if (status !== "completed") {
-        throw new ApiError(
-          403,
-          "Delivery agents can only complete assigned deliveries."
-        );
-      }
-    }
-
-    if (status === "ready") {
-      await assertCanMarkReady(delivery, transaction);
-
-      if (!["none", "paid"].includes(delivery.fee_status)) {
-        throw new ApiError(400, "The delivery fee must be paid first.");
-      }
-
-      if (delivery.fee_status === "paid" && !delivery.fee_confirmed_at) {
-        throw new ApiError(400, "Confirm the delivery fee payment first.");
-      }
-
-      if (delivery.status !== "pending") {
+      if (status !== "completed" || delivery.status !== "out_for_delivery") {
         throw new ApiError(
           400,
-          "Only pending deliveries can be marked ready."
+          "Only a delivery that is out for delivery can be completed."
         );
       }
-    } else if (status === "out_for_delivery") {
-      if (
-        delivery.method !== "delivery" ||
-        delivery.status !== "ready" ||
-        !delivery.agent_id
-      ) {
-        throw new ApiError(
-          400,
-          "A ready home delivery with an assigned agent is required."
-        );
-      }
-    } else if (status === "completed") {
-      const validPickup =
-        delivery.method === "pickup" && delivery.status === "ready";
-
-      const validHomeDelivery =
-        delivery.method === "delivery" &&
-        delivery.status === "out_for_delivery";
-
-      if (!validPickup && !validHomeDelivery) {
-        throw new ApiError(
-          400,
-          "Delivery must be ready for pickup or out for delivery before completion."
-        );
-      }
+    } else if (status !== "ready" || delivery.method !== "pickup") {
+      throw new ApiError(400, "This status now changes automatically.");
     } else {
-      throw new ApiError(400, "Invalid delivery status transition.");
+      if (delivery.status !== "pending") {
+        throw new ApiError(400, "Only a waiting pickup can be marked ready.");
+      }
+
+      if (delivery.fee_status !== "none") {
+        throw new ApiError(400, "Confirm the delivery fee payment instead.");
+      }
+
+      await assertCanMarkReady(delivery, transaction);
     }
 
     await delivery.update(
@@ -781,5 +841,15 @@ export async function updateDeliveryStatus(deliveryId, status, user) {
       transaction,
     });
   });
-}
 
+  if (status === "ready") {
+    await safeNotify(delivery.groupMember?.user_id, {
+      groupId: delivery.groupMember?.group_id,
+      title: "Your order is ready for collection",
+      message: `Collect it on any weekday. Pickup address: ${pickupAddress(delivery.order)}`,
+      key: `delivery-pickup-ready:${delivery.id}`,
+    });
+  }
+
+  return delivery;
+}

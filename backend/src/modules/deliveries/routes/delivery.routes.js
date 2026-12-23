@@ -11,6 +11,7 @@ import {
 } from "../validators/delivery.validator.js";
 import * as memberDeliveries from "../services/member-delivery.service.js";
 import * as feePayments from "../services/delivery-fee.service.js";
+import { resolveDeliveryIssue } from "../services/delivery.service.js";
 
 import {
   getAssignedDeliveries,
@@ -41,17 +42,6 @@ const blockOldOrders = asyncHandler(async (req, res, next) => {
   next();
 });
 
-// Home delivery cannot be prepared before its fee has been set.
-const requireFee = asyncHandler(async (req, res, next) => {
-  if (req.body?.status === "ready") {
-    const delivery = await Delivery.findByPk(Number(req.params.id) || 0);
-    if (delivery?.method === "delivery" && delivery.fee_status === "none") {
-      throw new ApiError(400, "Set the delivery fee first.");
-    }
-  }
-  next();
-});
-
 const adminOnly = authorize("admin", "super_admin");
 
 const parse = (schema, value) => {
@@ -74,6 +64,42 @@ router.patch(
     const data = parse(chooseDeliveryMethodSchema, req.body);
     const delivery = await memberDeliveries.chooseMethod(id, data, req.user.id);
     res.json({ success: true, message: "Delivery preference saved.", data: { delivery } });
+  })
+);
+
+// Keeps plain text only: no markup or control characters.
+const cleanText = (value, label) => {
+  const text = String(typeof value === "string" ? value : "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, "")
+    .trim();
+
+  if (text.length < 5 || text.length > 500) {
+    throw new ApiError(400, `${label} must be between 5 and 500 characters.`);
+  }
+  return text;
+};
+
+// The customer's answer once goods are dispatched or ready.
+router.post(
+  "/:id/receipt",
+  authorize("member", "group_leader"),
+  blockOldOrders,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(deliveryIdSchema, req.params);
+    const delivery = await memberDeliveries.confirmReceipt(id, req.user.id);
+    res.json({ success: true, message: "Thank you. Delivery completed.", data: { delivery } });
+  })
+);
+router.post(
+  "/:id/issue",
+  authorize("member", "group_leader"),
+  blockOldOrders,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(deliveryIdSchema, req.params);
+    const description = cleanText(req.body?.description, "The description");
+    const delivery = await memberDeliveries.reportIssue(id, description, req.user.id);
+    res.json({ success: true, message: "Your report has been sent.", data: { delivery } });
   })
 );
 
@@ -108,13 +134,27 @@ router.post("/:id/adjustments/:adjustmentId/member-refunds", adminOnly, recordMe
 router.patch("/:id/fee", adminOnly, blockOldOrders, updateDeliveryFee);
 router.patch("/:id/fee/confirm", adminOnly, blockOldOrders, confirmDeliveryFee);
 router.patch("/:id/agent", adminOnly, blockOldOrders, assignDeliveryAgent);
+router.patch(
+  "/:id/issue/resolve",
+  adminOnly,
+  blockOldOrders,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(deliveryIdSchema, req.params);
+    const { outcome } = req.body || {};
+    if (!["retry", "completed"].includes(outcome)) {
+      throw new ApiError(400, "Choose how the issue was resolved.");
+    }
+    const note = cleanText(req.body?.note, "The resolution note");
+    const delivery = await resolveDeliveryIssue(id, { outcome, note }, req.user);
+    res.json({ success: true, message: "Issue resolved.", data: { delivery } });
+  })
+);
 
 // Admins and assigned delivery agents can update eligible statuses.
 router.patch(
   "/:id/status",
   authorize("admin", "super_admin", "delivery_agent"),
   blockOldOrders,
-  requireFee,
   updateDeliveryStatus
 );
 

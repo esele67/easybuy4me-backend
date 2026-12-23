@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Truck,
   Package,
@@ -24,6 +24,7 @@ import deliveryService from "../../services/deliveryService";
 import { useToast } from "../../context/ToastContext";
 import Table from "../../components/ui/Table";
 import PersonCell from "../../components/common/PersonCell";
+import { deliveryLabel } from "../../components/member/DeliveryFeePanel";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
 
@@ -32,12 +33,23 @@ const DEFAULT_PAGINATION = { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 
 
 const statusTabs = [
   { value: "all", label: "All deliveries" },
-  { value: "pending", label: "Pending" },
-  { value: "ready", label: "Ready" },
+  { value: "pending", label: "Awaiting payment" },
   { value: "out_for_delivery", label: "Out for delivery" },
+  { value: "ready", label: "Ready for pickup" },
+  { value: "issue_reported", label: "Issue reported" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
+
+// How often the open page checks for new reports and confirmations.
+const REFRESH_MS = 30000;
+
+const initialResolveForm = { outcome: "retry", note: "" };
+
+const lastIssue = (delivery) => delivery?.issue_history?.at(-1);
+
+const roleOf = (delivery) =>
+  delivery?.groupMember?.user?.role === "group_leader" ? "Group leader" : "Member";
 
 const adjustmentTypes = [
   ["replacement_for_damaged", "Replacement for damaged items"],
@@ -102,6 +114,7 @@ const statusStyles = {
   pending: "bg-amber-100 text-amber-700",
   ready: "bg-blue-100 text-blue-700",
   out_for_delivery: "bg-purple-100 text-purple-700",
+  issue_reported: "bg-red-100 text-red-700",
   completed: "bg-green-100 text-green-700",
   cancelled: "bg-red-100 text-red-700",
   paid: "bg-green-100 text-green-700",
@@ -200,15 +213,15 @@ const bind = (form, setForm, key) => ({
   onChange: (event) => setForm({ ...form, [key]: event.target.value }),
 });
 
-function StatusBadge({ status }) {
+function StatusBadge({ delivery }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-        statusStyles[status] || "bg-gray-100 text-gray-600"
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${
+        statusStyles[delivery.status] || "bg-gray-100 text-gray-600"
       }`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {titleCase(status || "Unknown")}
+      {deliveryLabel(delivery)}
     </span>
   );
 }
@@ -412,7 +425,11 @@ export default function Deliveries() {
   const [refundForm, setRefundForm] = useState(getInitialRefundForm);
   const [feeForm, setFeeForm] = useState({ delivery_fee: "" });
   const [selectedAgent, setSelectedAgent] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState("");
+  const [resolveForm, setResolveForm] = useState(initialResolveForm);
+  const [issueView, setIssueView] = useState("open");
+  const [openIssues, setOpenIssues] = useState(0);
+  // Only the latest list request may update the table.
+  const latestRequest = useRef(0);
 
   const productOf = useCallback(
     (delivery) =>
@@ -426,26 +443,33 @@ export default function Deliveries() {
   const loadDeliveries = useCallback(
     async ({ page = 1, silent = false } = {}) => {
       if (!silent) setLoading(true);
+      const request = ++latestRequest.current;
 
       try {
         const params = { page, limit: PAGE_SIZE };
-        if (statusFilter !== "all") params.status = statusFilter;
+        if (statusFilter === "issue_reported" && issueView === "resolved") {
+          params.issues = "resolved";
+        } else if (statusFilter !== "all") {
+          params.status = statusFilter;
+        }
         if (methodFilter !== "all") params.method = methodFilter;
         if (feeFilter !== "all") params.fee = feeFilter;
 
-        const result = getListFromResponse(
-          await deliveryService.getDeliveries(params)
-        );
+        const response = await deliveryService.getDeliveries(params);
+        if (request !== latestRequest.current) return;
 
+        const result = getListFromResponse(response);
         setDeliveries(result.deliveries);
         setPagination((current) => ({ ...current, ...result.pagination }));
+        setOpenIssues(getResult(response).open_issues || 0);
       } catch (error) {
-        showToast(getErrorMessage(error), "error");
+        // A failed background refresh stays quiet and tries again later.
+        if (!silent) showToast(getErrorMessage(error), "error");
       } finally {
-        setLoading(false);
+        if (request === latestRequest.current) setLoading(false);
       }
     },
-    [statusFilter, methodFilter, feeFilter, showToast]
+    [statusFilter, issueView, methodFilter, feeFilter, showToast]
   );
 
   const loadAgents = useCallback(async () => {
@@ -472,6 +496,16 @@ export default function Deliveries() {
     loadAgents();
   }, [loadAgents]);
 
+  useEffect(() => {
+    const refresh = () => loadDeliveries({ page: pagination.page, silent: true });
+    const timer = setInterval(refresh, REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [loadDeliveries, pagination.page]);
+
   const filteredDeliveries = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return deliveries;
@@ -489,6 +523,7 @@ export default function Deliveries() {
         delivery.order?.reference,
         delivery.fee_reference,
         delivery.delivery_address,
+        lastIssue(delivery)?.description,
         delivery.recipient_phone,
         delivery.agent_id,
       ]
@@ -553,21 +588,6 @@ export default function Deliveries() {
     setRefundAdjustment(null);
   };
 
-  // The next status the delivery can move to, based on its method.
-  const getStatusOptions = () => {
-    const { status, method } = selectedDelivery || {};
-    let next = null;
-
-    if (status === "pending") next = "ready";
-    else if (status === "ready" && method === "delivery") next = "out_for_delivery";
-    else if (status === "ready" && method === "pickup") next = "completed";
-    else if (status === "out_for_delivery") next = "completed";
-
-    return next
-      ? [{ value: next, label: statusTabs.find((tab) => tab.value === next).label }]
-      : [];
-  };
-
   const openAction = (type) => {
     if (!selectedDelivery) return;
     const delivery = selectedDelivery;
@@ -583,7 +603,7 @@ export default function Deliveries() {
       setFeeForm({ delivery_fee: String(delivery.delivery_fee || "") });
     }
     if (type === "agent") setSelectedAgent(String(delivery.agent_id || ""));
-    if (type === "status") setSelectedStatus(getStatusOptions()[0]?.value || "");
+    if (type === "resolve") setResolveForm(initialResolveForm);
 
     setActionModal(type);
   };
@@ -743,17 +763,31 @@ export default function Deliveries() {
     );
   };
 
-  const submitStatus = (event) => {
+  const submitReadyForPickup = (event) => {
     event.preventDefault();
-
-    if (!selectedStatus) return fail("Select a delivery status.");
 
     runAction(
       () =>
         deliveryService.updateDeliveryStatus(selectedDelivery.id, {
-          status: selectedStatus,
+          status: "ready",
         }),
-      "Delivery status updated successfully."
+      "Marked ready for pickup."
+    );
+  };
+
+  const submitResolution = (event) => {
+    event.preventDefault();
+
+    const note = resolveForm.note.trim();
+    if (note.length < 5) return fail("Describe how the issue was resolved.");
+
+    runAction(
+      () =>
+        deliveryService.resolveIssue(selectedDelivery.id, {
+          outcome: resolveForm.outcome,
+          note,
+        }),
+      "Issue resolved and the customer has been notified."
     );
   };
 
@@ -767,10 +801,15 @@ export default function Deliveries() {
       Number(selectedDelivery.quantity_missing || 0) > 0
     );
   const canAdjust = selectedDelivery?.status === "pending";
-  const canManageFee = !isFinished;
-  const canUpdateStatus = ["pending", "ready", "out_for_delivery"].includes(
-    selectedDelivery?.status
-  );
+  const canManageFee = !isFinished && selectedDelivery?.status !== "issue_reported";
+  const isPending = selectedDelivery?.status === "pending";
+  // A pickup with nothing to pay is the one status Admin still sets by hand.
+  const canReadyFreePickup =
+    isPending &&
+    selectedDelivery?.method === "pickup" &&
+    selectedDelivery?.fee_status === "none";
+  // Confirmed before this workflow, but never moved on.
+  const needsDispatch = isPending && Boolean(selectedDelivery?.fee_confirmed_at);
 
   const usableQuantity =
     Number(selectedDelivery?.quantity_received || 0) -
@@ -969,7 +1008,11 @@ export default function Deliveries() {
           title="Confirm delivery fee payment"
           subtitle="Paystack has verified this payment."
           onSubmit={submitFeeConfirmation}
-          label="Confirm and mark ready"
+          label={
+            delivery.method === "pickup"
+              ? "Confirm and mark ready"
+              : "Confirm and send out"
+          }
           loadingLabel="Confirming..."
         >
           <AmountCard
@@ -980,7 +1023,7 @@ export default function Deliveries() {
           <p className="text-sm text-text-muted">
             {delivery.method === "pickup"
               ? "The member will be told the order is ready and given the pickup address."
-              : "The member will be told to expect delivery within 1–2 days. This does not mark it as delivered."}
+              : "This moves the order to Out for delivery and tells the member to expect it within 1–2 days."}
           </p>
         </FormModal>
       );
@@ -1021,41 +1064,55 @@ export default function Deliveries() {
       );
     }
 
-    if (actionModal === "status") {
-      const options = getStatusOptions();
+    if (actionModal === "ready") {
+      return (
+        <FormModal
+          {...common}
+          title="Mark ready for pickup"
+          onSubmit={submitReadyForPickup}
+          disabled={Boolean(confirmBlocker)}
+          label="Mark ready for pickup"
+          loadingLabel="Saving..."
+        >
+          <p className="text-sm text-text-muted">
+            {confirmBlocker ||
+              "The member will be notified with the pickup address."}
+          </p>
+        </FormModal>
+      );
+    }
+
+    if (actionModal === "resolve") {
+      const set = (key) => bind(resolveForm, setResolveForm, key);
 
       return (
         <FormModal
           {...common}
-          title="Update delivery status"
-          subtitle={`Current status: ${titleCase(delivery.status)}`}
-          onSubmit={submitStatus}
-          disabled={options.length === 0}
-          label="Update status"
-          loadingLabel="Updating..."
+          title="Resolve delivery issue"
+          onSubmit={submitResolution}
+          label="Resolve issue"
+          loadingLabel="Saving..."
         >
-          <Field
-            label="New status"
-            as="select"
-            required
-            value={selectedStatus}
-            onChange={(event) => setSelectedStatus(event.target.value)}
-          >
-            <option value="">Select status</option>
-            {options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
+          <p className="whitespace-pre-line break-words rounded-xl bg-red-50 p-3 text-sm text-red-700">
+            {lastIssue(delivery)?.description}
+          </p>
+          <Field label="Outcome" as="select" {...set("outcome")}>
+            <option value="retry">
+              {delivery.method === "pickup"
+                ? "Ready to collect again, customer confirms"
+                : "Sending again, customer confirms"}
+            </option>
+            <option value="completed">Sorted out, mark completed</option>
           </Field>
-
-          {delivery.status === "pending" && (
-            <p className="text-xs text-text-muted">
-              The delivery can only be marked ready after the delivery method is
-              selected, all expected units are accounted for, and the delivery
-              fee is settled where applicable.
-            </p>
-          )}
+          <Field
+            label="What was done (the customer will see this)"
+            as="textarea"
+            rows={3}
+            required
+            minLength={5}
+            maxLength={500}
+            {...set("note")}
+          />
         </FormModal>
       );
     }
@@ -1144,7 +1201,7 @@ export default function Deliveries() {
                       Delivery status
                     </p>
                     <div className="mt-2">
-                      <StatusBadge status={delivery.status} />
+                      <StatusBadge delivery={delivery} />
                     </div>
                   </div>
 
@@ -1168,6 +1225,58 @@ export default function Deliveries() {
                   </div>
                 </div>
 
+                {(delivery.issue_history?.length > 0 ||
+                  delivery.status === "completed") && (
+                  <Section icon={AlertTriangle} title="Receipt and issues">
+                    {delivery.status === "completed" && (
+                      <Rows
+                        items={[
+                          [
+                            "Receipt confirmed by",
+                            delivery.receiptConfirmedBy?.full_name ||
+                              "Not confirmed by the customer",
+                          ],
+                          ["Confirmed at", formatDateTime(delivery.received_confirmed_at)],
+                        ]}
+                      />
+                    )}
+
+                    {[...(delivery.issue_history || [])].reverse().map((issue) => (
+                      <div key={issue.reported_at} className="mt-3 rounded-xl border border-line bg-cream p-3 text-sm">
+                        <p className="whitespace-pre-line break-words font-semibold text-text">
+                          {issue.description}
+                        </p>
+                        <p className="mt-1 text-xs text-text-muted">
+                          Reported by {issue.reported_by_name || "customer"} ·{" "}
+                          {formatDateTime(issue.reported_at)}
+                        </p>
+                        {issue.resolved_at ? (
+                          <p className="mt-2 break-words text-green-800">
+                            Resolved by {issue.resolved_by_name || "an admin"},{" "}
+                            {formatDateTime(issue.resolved_at)} (
+                            {issue.outcome === "retry" ? "sent back to customer" : "marked completed"}
+                            ): {issue.resolution}
+                          </p>
+                        ) : (
+                          <p className="mt-2 font-bold text-red-700">Not resolved yet</p>
+                        )}
+                      </div>
+                    ))}
+
+                    {delivery.status === "issue_reported" && (
+                      <button
+                        type="button"
+                        className={`${inlinePrimary} mt-4`}
+                        disabled={detailLoading}
+                        onClick={() => openAction("resolve")}
+                      >
+                        <CheckCircle2 size={16} />
+                        Resolve issue
+                      </button>
+                    )}
+                  </Section>
+                )}
+
                 <div className="grid gap-5 lg:grid-cols-2">
                   <Section icon={Package} title="Delivery information">
                     <Rows
@@ -1185,6 +1294,7 @@ export default function Deliveries() {
                     <Rows
                       items={[
                         ["Member", member.full_name],
+                        ["Role", roleOf(delivery)],
                         ["Member phone", member.phone],
                         ["Group", group.name],
                         ["Member quantity", units(member.quantity)],
@@ -1427,15 +1537,27 @@ export default function Deliveries() {
               </button>
             )}
 
-            {canUpdateStatus && (
+            {canReadyFreePickup && (
               <button
                 type="button"
-                onClick={() => openAction("status")}
+                onClick={() => openAction("ready")}
                 disabled={detailLoading}
                 className={buttonPrimary}
               >
                 <ArrowRight size={16} />
-                Update status
+                Mark ready for pickup
+              </button>
+            )}
+
+            {needsDispatch && (
+              <button
+                type="button"
+                onClick={() => openAction("confirmFee")}
+                disabled={detailLoading || Boolean(confirmBlocker)}
+                className={buttonPrimary}
+              >
+                <ArrowRight size={16} />
+                {delivery.method === "pickup" ? "Mark ready for pickup" : "Send out for delivery"}
               </button>
             )}
           </div>
@@ -1466,6 +1588,7 @@ export default function Deliveries() {
           }}
           subtitle={row.groupMember?.phone || "—"}
           details={[
+            ["Role", roleOf(row)],
             ["Phone", row.groupMember?.phone || "Not provided"],
             ["Group", row.groupMember?.group?.name],
             ["Units", row.groupMember?.quantity],
@@ -1533,7 +1656,7 @@ export default function Deliveries() {
     {
       key: "status",
       label: "Status",
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <StatusBadge delivery={row} />,
     },
     {
       key: "actions",
@@ -1557,23 +1680,64 @@ export default function Deliveries() {
     },
   ];
 
+  const pick = (key) => columns.find((column) => column.key === key);
+  const issueColumns = [
+    pick("member"),
+    pick("group"),
+    pick("method"),
+    {
+      key: "issue",
+      label: "Reported issue",
+      render: (row) => (
+        <div className="max-w-xs text-left">
+          <p className="line-clamp-2 whitespace-normal break-words font-bold">
+            {lastIssue(row)?.description}
+          </p>
+          <p className={`mt-0.5 text-xs ${mutedCell}`}>
+            {formatDateTime(lastIssue(row)?.reported_at)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "resolution",
+      label: "Resolution",
+      render: (row) =>
+        lastIssue(row)?.resolved_at ? (
+          <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-700">
+            Resolved
+          </span>
+        ) : (
+          <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
+            Open
+          </span>
+        ),
+    },
+    pick("actions"),
+  ];
+  const onIssueTab = statusFilter === "issue_reported";
+
   const emptyMessage = (
     <div className="flex flex-col items-center gap-2">
       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blush text-primary">
         <Truck size={26} />
       </span>
-      <p className="font-bold text-text">No deliveries found</p>
+      <p className="font-bold text-text">
+        {onIssueTab ? `No ${issueView} issues` : "No deliveries found"}
+      </p>
       <p className="max-w-sm text-sm text-text-muted">
         {search
           ? "Try another search term."
-          : "Deliveries will appear here when they are created."}
+          : onIssueTab
+            ? "Customer reports appear here."
+            : "Deliveries will appear here when they are created."}
       </p>
     </div>
   );
 
   const statCards = [
     ["Total Deliveries", stats.total, "Matching the selected filters", Package],
-    ["Pending", stats.pending, "On this page", Clock],
+    ["Awaiting Payment", stats.pending, "On this page", Clock],
     ["In Progress", stats.active, "Ready or out for delivery", Truck],
     ["Completed", stats.completed, "On this page", CheckCircle2],
   ];
@@ -1617,9 +1781,37 @@ export default function Deliveries() {
               }`}
             >
               {tab.label}
+              {tab.value === "issue_reported" && openIssues > 0 && (
+                <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">
+                  {openIssues}
+                </span>
+              )}
             </button>
           ))}
         </div>
+
+        {onIssueTab && (
+          <div className="flex gap-2">
+            {[
+              ["open", "Open"],
+              ["resolved", "Resolved"],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={issueView === value}
+                onClick={() => setIssueView(value)}
+                className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
+                  issueView === value
+                    ? "border-primary-dark bg-primary-dark text-white"
+                    : "border-line bg-white text-text-muted hover:text-primary"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Search and method filter */}
         <div className="grid gap-3 md:grid-cols-[1fr_180px_250px]">
@@ -1662,7 +1854,7 @@ export default function Deliveries() {
         </div>
 
         <Table
-          columns={columns}
+          columns={onIssueTab ? issueColumns : columns}
           data={filteredDeliveries}
           loading={loading}
           emptyMessage={emptyMessage}

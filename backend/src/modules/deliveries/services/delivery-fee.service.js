@@ -73,11 +73,11 @@ export async function safeNotify(userId, payload) {
     );
     await notify([userId], payload);
   } catch (error) {
-    console.error("Delivery fee notification failed:", error.message);
+    console.error("Delivery notification failed:", error.message);
   }
 }
 
-async function safeNotifyAdmins(payload) {
+export async function safeNotifyAdmins(payload) {
   try {
     const { notifyAdmins } = await import(
       "../../notifications/services/notification.service.js"
@@ -120,9 +120,9 @@ export async function announceFeeConfirmed(deliveryId) {
     title:
       delivery.method === "pickup"
         ? "Your order is ready for collection"
-        : "Delivery fee confirmed",
+        : "Your order is out for delivery",
     message: confirmationMessage(delivery.method, order),
-    key: `delivery-fee-confirmed:${delivery.id}`,
+    key: `delivery-fee-confirmed:${delivery.id}:${delivery.status}`,
   });
 }
 

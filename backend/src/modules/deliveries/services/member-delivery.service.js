@@ -9,7 +9,12 @@ import {
   User,
 } from "../../../models/index.js";
 import ApiError from "../../../utils/ApiError.js";
-import { confirmationMessage, pickupAddress } from "./delivery-fee.service.js";
+import {
+  confirmationMessage,
+  pickupAddress,
+  safeNotify,
+  safeNotifyAdmins,
+} from "./delivery-fee.service.js";
 
 const include = (userId) => [
   {
@@ -35,12 +40,31 @@ const include = (userId) => [
   },
 ];
 
+const isOpen = (delivery) =>
+  ["ready", "out_for_delivery"].includes(delivery.status);
+
+// Whether the owner may confirm receipt or report a problem right now.
+function canRespond(delivery, order) {
+  const dispatched =
+    delivery.method === "pickup"
+      ? delivery.status === "ready"
+      : delivery.status === "out_for_delivery";
+
+  return (
+    dispatched &&
+    delivery.fee_status !== "unpaid" &&
+    Boolean(order.group_member_id) &&
+    order.status !== "cancelled"
+  );
+}
+
 // Only what a member needs: no supplier fields, admin notes or staff emails.
 function toMemberView(delivery) {
   const { order, groupMember: member, agent } = delivery;
   const { group } = member;
   const onTheWay =
-    delivery.method === "delivery" && ["ready", "out_for_delivery"].includes(delivery.status);
+    delivery.method === "delivery" &&
+    ["out_for_delivery", "issue_reported"].includes(delivery.status);
 
   return {
     id: delivery.id,
@@ -68,9 +92,17 @@ function toMemberView(delivery) {
         }
       : null,
     pickup_address: delivery.method === "pickup" ? pickupAddress(order) : null,
+    can_respond: canRespond(delivery, order),
+    received_confirmed_at: delivery.received_confirmed_at,
+    // Staff names and ids stay on the admin side.
+    issues: delivery.issue_history.map((issue) => ({
+      description: issue.description,
+      reported_at: issue.reported_at,
+      resolved_at: issue.resolved_at || null,
+      resolution: issue.resolution || null,
+    })),
     instructions:
-      delivery.fee_confirmed_at &&
-      !["completed", "cancelled"].includes(delivery.status)
+      delivery.fee_confirmed_at && isOpen(delivery)
         ? confirmationMessage(delivery.method, order)
         : null,
     completed_at: delivery.completed_at,
@@ -118,6 +150,7 @@ export async function listMyDeliveries(userId) {
       pending: count((d) => d.status === "pending"),
       ready_for_pickup: count((d) => d.status === "ready" && d.method === "pickup"),
       out_for_delivery: count((d) => d.status === "out_for_delivery"),
+      issue_reported: count((d) => d.status === "issue_reported"),
       completed: count((d) => d.status === "completed"),
     },
   };
@@ -167,6 +200,111 @@ export async function chooseMethod(deliveryId, data, userId) {
       },
       { transaction }
     );
+  });
+
+  return getMyDelivery(deliveryId, userId);
+}
+
+// Locks ONE delivery and checks it belongs to this user, so a confirmation can
+// never touch anyone else's record, even in the same group.
+async function lockOwnDelivery(deliveryId, userId, transaction) {
+  const delivery = await Delivery.findByPk(deliveryId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  const member =
+    delivery && (await GroupMember.findByPk(delivery.group_member_id, { transaction }));
+
+  if (!member || Number(member.user_id) !== Number(userId)) {
+    throw new ApiError(404, "Delivery record not found.");
+  }
+
+  const order = await Order.findByPk(delivery.order_id, { transaction });
+
+  if (delivery.status === "completed") {
+    throw new ApiError(409, "This delivery is already completed.");
+  }
+  if (delivery.status === "issue_reported") {
+    throw new ApiError(409, "An issue is open on this delivery. We will resolve it first.");
+  }
+  if (!canRespond(delivery, order)) {
+    throw new ApiError(400, "This delivery cannot be confirmed yet.");
+  }
+
+  return { delivery, member, order };
+}
+
+const orderLabel = (order) => order.reference || `#${order.id}`;
+
+export async function confirmReceipt(deliveryId, userId) {
+  const { member, order } = await sequelize.transaction(async (transaction) => {
+    const found = await lockOwnDelivery(deliveryId, userId, transaction);
+    const now = new Date();
+
+    await found.delivery.update(
+      {
+        status: "completed",
+        completed_at: now,
+        received_confirmed_at: now,
+        received_confirmed_by: userId,
+      },
+      { transaction }
+    );
+
+    return found;
+  });
+
+  await safeNotify(userId, {
+    groupId: member.group_id,
+    title: "Delivery completed",
+    message: `You confirmed that you received order ${orderLabel(order)}. Thank you!`,
+    key: `delivery-received:${deliveryId}`,
+  });
+  await safeNotifyAdmins({
+    groupId: member.group_id,
+    title: "Goods received",
+    message: `${member.full_name} confirmed receipt of order ${orderLabel(order)}.`,
+    key: `delivery-received-admin:${deliveryId}`,
+  });
+
+  return getMyDelivery(deliveryId, userId);
+}
+
+export async function reportIssue(deliveryId, description, userId) {
+  const { member, order, number } = await sequelize.transaction(async (transaction) => {
+    const found = await lockOwnDelivery(deliveryId, userId, transaction);
+    const history = found.delivery.issue_history;
+
+    await found.delivery.update(
+      {
+        status: "issue_reported",
+        issue_history: [
+          ...history,
+          {
+            description,
+            reported_at: new Date().toISOString(),
+            reported_by: userId,
+            reported_by_name: found.member.full_name,
+          },
+        ],
+      },
+      { transaction }
+    );
+
+    return { ...found, number: history.length + 1 };
+  });
+
+  await safeNotifyAdmins({
+    groupId: member.group_id,
+    title: "Delivery issue reported",
+    message: `${member.full_name} reported a problem with order ${orderLabel(order)}. Open Deliveries, Issue reported.`,
+    key: `delivery-issue:${deliveryId}:${number}`,
+  });
+  await safeNotify(userId, {
+    groupId: member.group_id,
+    title: "We received your report",
+    message: `We are looking into the problem with order ${orderLabel(order)}.`,
+    key: `delivery-issue-received:${deliveryId}:${number}`,
   });
 
   return getMyDelivery(deliveryId, userId);

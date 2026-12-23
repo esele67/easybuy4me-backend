@@ -8,7 +8,9 @@ import Modal from "../../components/ui/Modal";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
 import StepTracker from "../../components/member/StepTracker";
-import DeliveryFeePanel from "../../components/member/DeliveryFeePanel";
+import DeliveryFeePanel, {
+  deliveryLabel,
+} from "../../components/member/DeliveryFeePanel";
 import {
   Card,
   EmptyState,
@@ -31,6 +33,7 @@ const TONES = {
   pending: "amber",
   ready: "blue",
   out_for_delivery: "purple",
+  issue_reported: "red",
   completed: "green",
   cancelled: "red",
   paid: "green",
@@ -38,21 +41,26 @@ const TONES = {
 };
 
 const EXPLAIN = {
-  pending: "Your order has not been prepared yet.",
-  ready: "Your order is ready.",
+  pending: "Your order has not been sent out yet.",
+  ready: "Your order is ready for collection.",
   out_for_delivery: "Your order is on the way.",
+  issue_reported: "We are looking into the problem you reported.",
   completed: "Your order has been fulfilled.",
   cancelled: "This delivery was cancelled.",
 };
 
 const TABS = [
-  "all",
-  "pending",
-  "ready",
-  "out_for_delivery",
-  "completed",
-  "cancelled",
+  ["all", "All"],
+  ["pending", "Awaiting payment"],
+  ["out_for_delivery", "Out for delivery"],
+  ["ready", "Ready for pickup"],
+  ["issue_reported", "Issue reported"],
+  ["completed", "Completed"],
+  ["cancelled", "Cancelled"],
 ];
+
+// How often an open page checks for changes made by an admin.
+const REFRESH_MS = 30000;
 
 const productOf = (item) => ({
   name: item.groupMember.group.product?.name || item.groupMember.group.name,
@@ -75,35 +83,177 @@ const RETURN_MESSAGES = {
   unknown: ["bg-amber-50 text-amber-800", "We could not check your payment just now. Refresh in a moment before paying again."],
 };
 
-function StatusBadge({ status }) {
-  return <Pill tone={TONES[status] || "gray"}>{titleCase(status)}</Pill>;
+function StatusBadge({ item }) {
+  return <Pill tone={TONES[item.status] || "gray"}>{deliveryLabel(item)}</Pill>;
 }
 
 function Progress({ item }) {
-  if (item.status === "cancelled") {
+  // Off the normal path: a plain note says more than a tracker.
+  if (["cancelled", "issue_reported"].includes(item.status)) {
     return (
       <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
-        {EXPLAIN.cancelled}
+        {EXPLAIN[item.status]}
       </p>
     );
   }
 
   const steps =
     item.method === "delivery"
-      ? ["pending", "ready", "out_for_delivery", "completed"]
+      ? ["pending", "out_for_delivery", "completed"]
       : ["pending", "ready", "completed"];
+  const labelFor = (step) =>
+    step === "pending" && item.status !== "pending"
+      ? "Confirmed"
+      : deliveryLabel({ ...item, status: step });
 
   return (
     <StepTracker
       steps={steps}
       current={steps.indexOf(item.status)}
-      label={`Delivery status: ${titleCase(item.status)}`}
-      labelFor={(step) =>
-        step === "ready" && item.method === "pickup"
-          ? "Ready for pickup"
-          : titleCase(step)
-      }
+      label={`Delivery status: ${deliveryLabel(item)}`}
+      labelFor={labelFor}
     />
+  );
+}
+
+// "Have you received your goods?", plus any complaint and its outcome.
+function ReceiptSection({ item, onChanged }) {
+  const { showToast } = useToast();
+  const [step, setStep] = useState("ask");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const issue = item.issues?.at(-1);
+
+  const send = async (request) => {
+    setBusy(true);
+
+    try {
+      const response = await request();
+      showToast(response.message, "success");
+      setStep("ask");
+      setDescription("");
+    } catch (error) {
+      showToast(
+        error.response?.data?.message || "Something went wrong. Please try again.",
+        "error"
+      );
+    } finally {
+      // Reload either way: the delivery may have changed elsewhere.
+      await onChanged();
+      setBusy(false);
+    }
+  };
+
+  const report = (event) => {
+    event.preventDefault();
+    send(() => memberService.reportDeliveryIssue(item.id, description.trim()));
+  };
+
+  return (
+    <>
+      {issue && (
+        <section className="space-y-2 rounded-2xl border border-line bg-white p-4 text-sm">
+          <p className="font-extrabold text-text">
+            {issue.resolved_at ? "Resolved issue" : "Your reported issue"}
+          </p>
+          <p className="whitespace-pre-line break-words text-text">{issue.description}</p>
+          <p className="text-xs text-text-muted">
+            Sent {formatDate(issue.reported_at, "—")}
+          </p>
+          {issue.resolved_at && (
+            <p className="break-words rounded-xl bg-green-50 p-3 text-green-900">
+              {issue.resolution}
+            </p>
+          )}
+        </section>
+      )}
+
+      {item.received_confirmed_at && (
+        <p className="rounded-xl bg-green-50 p-3 text-xs font-semibold text-green-800">
+          You confirmed receipt on {formatDate(item.received_confirmed_at, "—")}.
+        </p>
+      )}
+
+      {item.can_respond && (
+        <section className="space-y-3 rounded-2xl border-2 border-primary-dark/20 bg-blush p-4">
+          <h3 className="font-extrabold text-text">Have you received your goods?</h3>
+
+          {step === "ask" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setStep("confirm")}
+                className={`w-full ${primaryButtonClass}`}
+              >
+                Confirm Goods Received
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep("report")}
+                className={`w-full ${secondaryButtonClass}`}
+              >
+                Report a Delivery Issue
+              </button>
+            </>
+          )}
+
+          {step === "confirm" && (
+            <>
+              <p className="text-sm text-text">
+                Only confirm if you have the goods with you. This completes the
+                delivery and cannot be undone.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => send(() => memberService.confirmDeliveryReceipt(item.id))}
+                className={`w-full ${primaryButtonClass}`}
+              >
+                {busy && <Loader2 size={17} className="animate-spin" />}
+                Yes, I have received them
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setStep("ask")}
+                className={`w-full ${secondaryButtonClass}`}
+              >
+                Not yet
+              </button>
+            </>
+          )}
+
+          {step === "report" && (
+            <form onSubmit={report} className="space-y-3">
+              <textarea
+                required
+                minLength={5}
+                maxLength={500}
+                rows={3}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="What went wrong?"
+                aria-label="Describe the problem"
+                className={textareaClass}
+              />
+              <button type="submit" disabled={busy} className={`w-full ${primaryButtonClass}`}>
+                {busy && <Loader2 size={17} className="animate-spin" />}
+                Send report
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setStep("ask")}
+                className={`w-full ${secondaryButtonClass}`}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+    </>
   );
 }
 
@@ -234,7 +384,7 @@ function DeliverySheet({ item, onClose, onSaved }) {
       <div className="space-y-5">
         <div className="flex items-center gap-3">
           <ProductThumb product={product} size="h-12 w-12" />
-          <StatusBadge status={item.status} />
+          <StatusBadge item={item} />
         </div>
 
         <p className="rounded-xl bg-blush p-3 text-sm font-semibold text-primary-dark">
@@ -246,6 +396,7 @@ function DeliverySheet({ item, onClose, onSaved }) {
         <Progress item={item} />
 
         <DeliveryFeePanel item={item} onChanged={onSaved} />
+        <ReceiptSection item={item} onChanged={onSaved} />
 
         <Details
           title="Order"
@@ -338,6 +489,13 @@ export default function MyDeliveries() {
 
   useEffect(() => {
     load();
+
+    const timer = setInterval(load, REFRESH_MS);
+    window.addEventListener("focus", load);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", load);
+    };
   }, [load]);
 
   // Back from Paystack: ask the backend to verify. Coming back proves nothing.
@@ -376,8 +534,8 @@ export default function MyDeliveries() {
 
   const stats = [
     ["Total", summary.total],
-    ["Pending", summary.pending],
-    ["Ready", summary.ready_for_pickup],
+    ["Waiting", summary.pending],
+    ["Pickup", summary.ready_for_pickup],
     ["On the way", summary.out_for_delivery],
     ["Done", summary.completed],
   ];
@@ -430,9 +588,9 @@ export default function MyDeliveries() {
         </div>
 
         <ChipRow label="Filter deliveries">
-          {TABS.map((item) => (
-            <Chip key={item} active={tab === item} onClick={() => setTab(item)}>
-              {titleCase(item)}
+          {TABS.map(([value, label]) => (
+            <Chip key={value} active={tab === value} onClick={() => setTab(value)}>
+              <span className="whitespace-nowrap">{label}</span>
             </Chip>
           ))}
         </ChipRow>
@@ -451,14 +609,14 @@ export default function MyDeliveries() {
                 <div className="flex items-start gap-3">
                   <ProductThumb product={productOf(item)} size="h-12 w-12" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-base font-extrabold text-text">
+                    <p className="break-words text-base font-extrabold text-text">
                       {productOf(item).name}
                     </p>
                     <p className="truncate text-xs text-text-muted">
                       {item.groupMember.group.name} · {item.order.reference}
                     </p>
                   </div>
-                  <StatusBadge status={item.status} />
+                  <StatusBadge item={item} />
                 </div>
 
                 <Progress item={item} />
@@ -487,6 +645,7 @@ export default function MyDeliveries() {
                 )}
 
                 <DeliveryFeePanel item={item} onChanged={load} />
+                <ReceiptSection item={item} onChanged={load} />
 
                 <button
                   type="button"

@@ -782,7 +782,8 @@ export const Delivery = sequelize.define("Delivery", {
       "ready",
       "out_for_delivery",
       "completed",
-      "cancelled"
+      "cancelled",
+      "issue_reported"
     ),
     allowNull: false,
     defaultValue: "pending"
@@ -794,6 +795,29 @@ export const Delivery = sequelize.define("Delivery", {
   completed_at: {
     type: DataTypes.DATE,
     allowNull: true
+  },
+  // The customer's own "Confirm Goods Received".
+  received_confirmed_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  received_confirmed_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
+  // Every complaint and how it was resolved, oldest first.
+  issue_history: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    get() {
+      const value = this.getDataValue("issue_history");
+      if (typeof value !== "string") return value || [];
+      try {
+        return JSON.parse(value) || [];
+      } catch {
+        return [];
+      }
+    }
   },
   notes: {
     type: DataTypes.STRING(500),
@@ -1265,6 +1289,12 @@ DeliveryFeePayment.belongsTo(Delivery, {
 Delivery.belongsTo(User, {
   foreignKey: "fee_confirmed_by",
   as: "feeConfirmedBy",
+  constraints: false
+});
+
+Delivery.belongsTo(User, {
+  foreignKey: "received_confirmed_by",
+  as: "receiptConfirmedBy",
   constraints: false
 });
 

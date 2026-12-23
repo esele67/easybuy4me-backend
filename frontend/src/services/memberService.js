@@ -141,6 +141,18 @@ const memberService = {
     return response.data;
   },
 
+  confirmDeliveryReceipt: async (deliveryId) => {
+    const response = await api.post(`/deliveries/${deliveryId}/receipt`);
+    return response.data;
+  },
+
+  reportDeliveryIssue: async (deliveryId, description) => {
+    const response = await api.post(`/deliveries/${deliveryId}/issue`, {
+      description,
+    });
+    return response.data;
+  },
+
   // Withdrawals
   getMyWithdrawals: async (params = {}) => {
     const response = await api.get("/withdrawals/me", { params });

@@ -8,6 +8,26 @@ import { primaryButtonClass } from "./controls";
 
 const SUPPORT_PHONE = "+234 903 151 4346";
 
+// What a delivery's status is called on screen, everywhere.
+export function deliveryLabel(delivery) {
+  const { status = "pending", fee_status: fee, method } = delivery || {};
+
+  if (status === "pending") {
+    if (fee === "paid") return "Awaiting confirmation";
+    return method === "pickup" && fee !== "unpaid" ? "Preparing" : "Awaiting payment";
+  }
+
+  return (
+    {
+      ready: "Ready for pickup",
+      out_for_delivery: "Out for delivery",
+      issue_reported: "Issue reported",
+      completed: "Completed",
+      cancelled: "Cancelled",
+    }[status] || status
+  );
+}
+
 // The delivery fee for one of the member's own orders: what is owed, where the
 // payment stands and, once Admin confirms it, what happens next. `item` is a
 // delivery from GET /deliveries/me.

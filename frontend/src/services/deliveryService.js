@@ -1,4 +1,3 @@
-
 import api from "./api";
 
 const deliveryService = {
@@ -68,6 +67,14 @@ const deliveryService = {
     return response.data;
   },
 
+  resolveIssue: async (deliveryId, payload) => {
+    const response = await api.patch(
+      `/deliveries/${deliveryId}/issue/resolve`,
+      payload
+    );
+    return response.data;
+  },
+
   getUsers: async (params = {}) => {
     const response = await api.get("/users", { params });
     return response.data;
@@ -75,3 +82,4 @@ const deliveryService = {
 };
 
 export default deliveryService;
+

@@ -3,7 +3,9 @@ import { Eye, MapPin, RefreshCw, Search } from "lucide-react";
 
 import orderService from "../../services/orderService";
 import memberService from "../../services/memberService";
-import DeliveryFeePanel from "../../components/member/DeliveryFeePanel";
+import DeliveryFeePanel, {
+  deliveryLabel,
+} from "../../components/member/DeliveryFeePanel";
 import Modal from "../../components/ui/Modal";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
@@ -118,7 +120,7 @@ function OrderCard({ order, fee, onView, onChanged }) {
         <div>
           <dt className="text-text-muted">Your delivery</dt>
           <dd className="text-sm font-extrabold capitalize text-text">
-            {titleCase(delivery?.status || "pending")}
+            {deliveryLabel(delivery)}
           </dd>
         </div>
       </dl>
@@ -144,7 +146,7 @@ function OrderSheet({ order, fee, onClose, onChanged }) {
     [
       "Delivery",
       [
-        ["Status", titleCase(delivery?.status || "pending")],
+        ["Status", deliveryLabel(delivery)],
         ["Method", titleCase(delivery?.method)],
         ["Expected quantity", delivery?.quantity_expected],
         ["Quantity received", delivery?.quantity_received],
