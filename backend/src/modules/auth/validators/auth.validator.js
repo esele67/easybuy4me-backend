@@ -1,10 +1,14 @@
 import { z } from "zod";
+import { getPasswordErrors } from "../../../utils/passwordPolicy.js";
 
-// One password rule for registration, reset, change and set-password.
+// One password rule for registration, reset, change, set-password and
+// admin-created accounts.
 export const newPasswordSchema = z
-  .string()
-  .min(8, "Password must be at least 8 characters")
-  .max(128, "Password must be at most 128 characters");
+  .string({ error: "Password is required" })
+  .superRefine((value, ctx) => {
+    const [message] = getPasswordErrors(value);
+    if (message) ctx.addIssue({ code: "custom", message });
+  });
 
 // Trims, collapses repeated spaces, then validates.
 export const fullNameSchema = z
@@ -29,6 +33,7 @@ export const registerSchema = z.object({
   password: newPasswordSchema,
 });
 
+// Deliberately unchanged: old passwords must still be accepted here.
 export const loginSchema = z.object({
   email: z.string().trim().email().max(190),
   password: z.string().min(1).max(128),
