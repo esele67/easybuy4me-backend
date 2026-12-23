@@ -63,6 +63,30 @@ export function confirmationMessage(method, order) {
   );
 }
 
+/**
+ * A customer's order is finished once its delivery is. Runs inside the same
+ * transaction, so the two can never disagree. Old group orders (no single
+ * member) and cancelled orders are left alone.
+ */
+export async function completeOrder(orderId, transaction) {
+  const order = await Order.findByPk(orderId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+
+  if (
+    !order?.group_member_id ||
+    ["completed", "cancelled"].includes(order.status)
+  ) {
+    return;
+  }
+
+  await order.update(
+    { status: "completed", received_at: order.received_at || new Date() },
+    { transaction }
+  );
+}
+
 // A failed notification must never undo a payment or an admin action.
 export async function safeNotify(userId, payload) {
   if (!userId) return;

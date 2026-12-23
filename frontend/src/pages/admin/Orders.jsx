@@ -12,6 +12,7 @@ import Table from "../../components/ui/Table";
 import PersonCell from "../../components/common/PersonCell";
 import ProductThumb from "../../components/ui/ProductThumb";
 import useProductLookup from "../../hooks/useProductLookup";
+import { deliveryLabel } from "../../components/member/DeliveryFeePanel";
 
 const PAGE_SIZE = 20;
 const ORDER_STATUSES = ["placed", "processing", "shipped", "received", "completed", "cancelled"];
@@ -38,7 +39,11 @@ const formatDate = (value) => {
     ? date.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })
     : "—";
 };
-const formatStatus = (status) => String(status || "").replace(/_/g, " ");
+// "received" means the goods have reached EasyBuy4Me, not the customer.
+const STATUS_NAMES = { received: "goods arrived" };
+const formatStatus = (status) => STATUS_NAMES[status] || String(status || "").replace(/_/g, " ");
+// How often the open page picks up orders that customers have completed.
+const REFRESH_MS = 30000;
 const getErrorMessage = (error) =>
   error?.response?.data?.message || error?.message || "Something went wrong. Please try again.";
 
@@ -132,8 +137,8 @@ export default function Orders() {
 
   const productOf = (order) => getProduct(order?.group, order?.group_id);
 
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
+  const loadOrders = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const params = { page: pagination.page, limit: pagination.limit };
       if (statusFilter !== "all") params.status = statusFilter;
@@ -141,7 +146,7 @@ export default function Orders() {
       setOrders(result.orders || []);
       setPagination((current) => ({ ...current, ...(result.pagination || {}) }));
     } catch (error) {
-      showToast(getErrorMessage(error), "error");
+      if (!silent) showToast(getErrorMessage(error), "error");
     } finally {
       setLoading(false);
     }
@@ -149,6 +154,14 @@ export default function Orders() {
 
   useEffect(() => {
     loadOrders();
+
+    const refresh = () => loadOrders({ silent: true });
+    const timer = setInterval(refresh, REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
   }, [loadOrders]);
 
   const filtered = orders.filter((order) =>
@@ -350,7 +363,7 @@ export default function Orders() {
                     {delivery?.method === "delivery" ? delivery.delivery_address : viewing.pickup_location}
                   </DetailItem>
                   <DetailItem label="Phone">{delivery?.recipient_phone || delivery?.groupMember?.phone}</DetailItem>
-                  <DetailItem label="Delivery status"><span className="capitalize">{formatStatus(delivery?.status)}</span></DetailItem>
+                  <DetailItem label="Delivery status">{delivery ? deliveryLabel(delivery) : null}</DetailItem>
                   <DetailItem label="Delivery fee">{delivery ? `${formatPrice(delivery.delivery_fee)} (${delivery.fee_status})` : null}</DetailItem>
                   <DetailItem label="Expected delivery date">{formatDate(viewing.expected_delivery_date)}</DetailItem>
                 </div>
@@ -411,7 +424,7 @@ export default function Orders() {
             }}>
               {action === "status" && (
                 <p className="rounded-xl border border-line bg-white p-4 text-sm text-text">
-                  Move this order from <strong className="capitalize">{viewing.status}</strong> to <strong className="capitalize">{NEXT[viewing.status]}</strong>?
+                  Move this order from <strong className="capitalize">{formatStatus(viewing.status)}</strong> to <strong className="capitalize">{formatStatus(NEXT[viewing.status])}</strong>?
                 </p>
               )}
               {action === "cancel" && (

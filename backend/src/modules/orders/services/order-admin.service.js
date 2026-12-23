@@ -10,6 +10,28 @@ async function lockOrder(orderId, transaction) {
   return order;
 }
 
+// A cancelled order's delivery is closed, along with any complaint still open.
+async function cancelDelivery(delivery, adminId, transaction) {
+  const history = delivery.issue_history;
+  const open = history.at(-1);
+  const changes = { status: "cancelled" };
+
+  if (open && !open.resolved_at) {
+    changes.issue_history = [
+      ...history.slice(0, -1),
+      {
+        ...open,
+        outcome: "cancelled",
+        resolution: "The order was cancelled.",
+        resolved_at: new Date().toISOString(),
+        resolved_by: adminId,
+      },
+    ];
+  }
+
+  await delivery.update(changes, { transaction });
+}
+
 export async function cancelOrder(orderId, { type, reason }, admin) {
   const { order, userId } = await sequelize.transaction(async (transaction) => {
     const found = await lockOrder(orderId, transaction);
@@ -39,7 +61,7 @@ export async function cancelOrder(orderId, { type, reason }, admin) {
       },
       { transaction }
     );
-    if (delivery) await delivery.update({ status: "cancelled" }, { transaction });
+    if (delivery) await cancelDelivery(delivery, admin.id, transaction);
 
     const member = await GroupMember.findByPk(found.group_member_id, {
       transaction,

@@ -1254,7 +1254,8 @@ export default function Deliveries() {
                           <p className="mt-2 break-words text-green-800">
                             Resolved by {issue.resolved_by_name || "an admin"},{" "}
                             {formatDateTime(issue.resolved_at)} (
-                            {issue.outcome === "retry" ? "sent back to customer" : "marked completed"}
+                            {{ retry: "sent back to customer", cancelled: "order cancelled" }[issue.outcome] ||
+                              "marked completed"}
                             ): {issue.resolution}
                           </p>
                         ) : (

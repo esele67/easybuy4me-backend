@@ -10,6 +10,7 @@ import {
 } from "../../../models/index.js";
 import ApiError from "../../../utils/ApiError.js";
 import {
+  completeOrder,
   confirmationMessage,
   pickupAddress,
   safeNotify,
@@ -250,6 +251,7 @@ export async function confirmReceipt(deliveryId, userId) {
       },
       { transaction }
     );
+    await completeOrder(found.delivery.order_id, transaction);
 
     return found;
   });

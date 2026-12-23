@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import {
   sequelize,
   Delivery,
+  DeliveryFeePayment,
   GroupMember,
   Order,
   Product,
@@ -106,6 +107,17 @@ export async function placeOrder(membershipId, data, user) {
       { transaction }
     );
 
+    // The verified Paystack record follows the fee, so Admin can confirm it.
+    if (carried) {
+      await DeliveryFeePayment.update(
+        { delivery_id: newDelivery.id },
+        {
+          where: { delivery_id: paidBefore.id, reference: paidBefore.fee_reference, status: "success" },
+          transaction,
+        }
+      );
+    }
+
     if (paidBefore) {
       // Pickup needs no fee, so the earlier one is owed back.
       if (!home) {
@@ -198,6 +210,8 @@ export async function getMyOrders(userId, query) {
 
   const deliveries = await Delivery.findAll({
     where: { order_id: rows.map((o) => o.id), group_member_id: ids },
+    // Staff names and ids stay on the admin side.
+    attributes: { exclude: ["issue_history", "fee_confirmed_by", "received_confirmed_by"] },
   });
 
   const orders = rows.map((row) => {

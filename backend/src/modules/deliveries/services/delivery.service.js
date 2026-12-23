@@ -16,6 +16,7 @@ import ApiError from "../../../utils/ApiError.js";
 import {
   announceFeeConfirmed,
   announceFeeSet,
+  completeOrder,
   pickupAddress,
   safeNotify,
 } from "./delivery-fee.service.js";
@@ -739,6 +740,9 @@ export async function resolveDeliveryIssue(deliveryId, { outcome, note }, admin)
         },
         { transaction }
       );
+      if (status === "completed") {
+        await completeOrder(delivery.order_id, transaction);
+      }
 
       const member = await GroupMember.findByPk(delivery.group_member_id, {
         transaction,
@@ -835,6 +839,9 @@ export async function updateDeliveryStatus(deliveryId, status, user) {
       },
       { transaction }
     );
+    if (status === "completed") {
+      await completeOrder(delivery.order_id, transaction);
+    }
 
     return Delivery.findByPk(delivery.id, {
       include: deliveryIncludes,
