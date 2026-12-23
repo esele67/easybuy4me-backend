@@ -634,14 +634,7 @@ export const Order = sequelize.define("Order", {
     allowNull: true,
     unique: true
   },
-  supplier_name: {
-    type: DataTypes.STRING(190),
-    allowNull: true
-  },
-  supplier_contact: {
-    type: DataTypes.STRING(190),
-    allowNull: true
-  },
+ 
   quantity_ordered: {
     type: DataTypes.INTEGER.UNSIGNED,
     allowNull: false
@@ -1156,9 +1149,9 @@ WithdrawalRequest.belongsTo(GroupMember, {
 });
 
 // Orders and deliveries
-PurchasingGroup.hasOne(Order, {
+PurchasingGroup.hasMany(Order, {
   foreignKey: "group_id",
-  as: "order"
+  as: "orders"
 });
 Order.belongsTo(PurchasingGroup, {
   foreignKey: "group_id",
