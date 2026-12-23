@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Crown,
   FileText,
   Hourglass,
@@ -374,10 +373,13 @@ function CategoryGrid({ categories }) {
   );
 }
 
-// An open group a leader could join: the product picture, "% off", price,
-// how full it is, and a Join group button.
+// Same size as a Popular products card: two fit on a phone screen, and on
+// desktop they sit in the same grid.
 function OpenGroupCard({ card }) {
   const left = daysText(card.days);
+  const info = [card.pct != null ? `${card.pct}% filled` : null, left]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Link
@@ -386,34 +388,32 @@ function OpenGroupCard({ card }) {
           ? productPath(card.productId)
           : "/group-leader/browse"
       }
-      className={`flex w-64 shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-white transition active:scale-[0.98] lg:w-auto ${CARD}`}
+      className={`flex w-[calc(50%-0.375rem)] shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-white transition active:scale-[0.98] lg:w-auto ${CARD}`}
     >
       <div className="relative">
         <ProductPhoto
           src={card.image}
           alt={card.productName}
           fit="contain"
-          className="aspect-[16/10] w-full rounded-none"
+          className="aspect-[4/3] w-full rounded-none"
         />
         {card.saving > 0 && (
-          <span className="absolute left-2.5 top-2.5 rounded-full bg-green-600 px-2.5 py-1 text-[11px] font-bold text-white">
+          <span className="absolute left-2 top-2 rounded-full bg-green-600 px-2 py-0.5 text-[10px] font-bold text-white">
             {card.saving}% off
-          </span>
-        )}
-        {left && (
-          <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#fff] px-2.5 py-1 text-[11px] font-bold text-[#1f1a1a]">
-            <Clock size={11} />
-            {left}
           </span>
         )}
       </div>
 
-      <div className="flex flex-1 flex-col p-3.5">
-        <p className="truncate text-[15px] font-bold text-text">{card.name}</p>
-        <p className="truncate text-xs text-text-muted">{card.productName}</p>
+      <div className="flex flex-1 flex-col p-3">
+        <p className="line-clamp-1 text-[13px] font-bold leading-5 text-text">
+          {card.name}
+        </p>
+        <p className="truncate text-[11px] text-text-muted">
+          {card.productName}
+        </p>
 
-        <p className="mt-2 flex items-baseline gap-2">
-          <span className="text-xl font-extrabold text-text">
+        <p className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5">
+          <span className="text-lg font-extrabold leading-tight text-text">
             {money(card.bulk)}
           </span>
           {card.regular > card.bulk && (
@@ -423,19 +423,20 @@ function OpenGroupCard({ card }) {
           )}
         </p>
 
-        {card.pct != null && (
-          <div className="mt-2.5">
-            <ProgressBar confirmed={card.pct} />
-            <div className="mt-1.5 flex justify-between text-xs font-semibold text-text-muted">
-              <span>
-                {card.reserved} of {card.target} units
-              </span>
-              <span>{card.pct}% filled</span>
-            </div>
+        {info && (
+          <div className="mt-2">
+            {card.pct != null && <ProgressBar confirmed={card.pct} />}
+            <p
+              className={`text-[11px] font-semibold text-text-muted ${
+                card.pct != null ? "mt-1" : ""
+              }`}
+            >
+              {info}
+            </p>
           </div>
         )}
 
-        <span className="mt-3 flex h-11 items-center justify-center rounded-xl bg-primary-dark text-sm font-bold text-white">
+        <span className="mt-auto flex h-9 items-center justify-center rounded-xl bg-primary-dark text-[13px] font-bold text-white">
           Join group
         </span>
       </div>
@@ -757,6 +758,10 @@ function QuickActions({ own, className = "" }) {
 const carouselClass =
   "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-2 lg:overflow-visible lg:px-0 xl:grid-cols-3 [&::-webkit-scrollbar]:hidden";
 
+// Open groups use the same columns as the Popular products grid.
+const openGroupsClass =
+  "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-3 lg:overflow-visible lg:px-0 xl:grid-cols-4 [&::-webkit-scrollbar]:hidden";
+
 // One card fills the row; several become a swipeable row. The single-card
 // grid has an explicit column, so a long name can never push it off screen.
 const listClass = (count) =>
@@ -982,7 +987,7 @@ export default function GroupLeaderDashboard() {
                 title={groupCards.title}
                 to="/group-leader/browse"
               />
-              <div className={carouselClass}>
+              <div className={openGroupsClass}>
                 {groupCards.cards.map((card) => (
                   <OpenGroupCard key={card.id} card={card} />
                 ))}
