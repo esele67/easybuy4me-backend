@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Eye, MapPin, RefreshCw, Search } from "lucide-react";
 
 import orderService from "../../services/orderService";
+import memberService from "../../services/memberService";
+import DeliveryFeePanel from "../../components/member/DeliveryFeePanel";
 import Modal from "../../components/ui/Modal";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
@@ -83,7 +85,7 @@ function PurchaseSummary({ membership }) {
   );
 }
 
-function OrderCard({ order, onView }) {
+function OrderCard({ order, fee, onView, onChanged }) {
   const product = getProduct(order);
   const delivery = getDelivery(order);
 
@@ -121,6 +123,8 @@ function OrderCard({ order, onView }) {
         </div>
       </dl>
 
+      {fee && <DeliveryFeePanel item={fee} onChanged={onChanged} />}
+
       <button
         type="button"
         onClick={() => onView(order)}
@@ -133,7 +137,7 @@ function OrderCard({ order, onView }) {
   );
 }
 
-function OrderSheet({ order, onClose }) {
+function OrderSheet({ order, fee, onClose, onChanged }) {
   const delivery = getDelivery(order);
 
   const sections = [
@@ -146,7 +150,7 @@ function OrderSheet({ order, onClose }) {
         ["Quantity received", delivery?.quantity_received],
         ["Quantity damaged", delivery?.quantity_damaged],
         ["Quantity missing", delivery?.quantity_missing],
-        ["Pickup location", order.pickup_location],
+        ["Pickup location", fee?.pickup_address || order.pickup_location],
         ["Delivery address", delivery?.delivery_address],
       ],
     ],
@@ -157,11 +161,11 @@ function OrderSheet({ order, onClose }) {
         ["Expected delivery", formatDate(order.expected_delivery_date, "Not set")],
         [
           "Delivery fee",
-          delivery?.method === "delivery"
-            ? Number(delivery.delivery_fee) > 0
-              ? `${money(delivery.delivery_fee)} (${delivery.fee_status})`
-              : "Not set yet"
-            : "None",
+          Number(delivery?.delivery_fee) > 0
+            ? money(delivery.delivery_fee)
+            : delivery?.method === "delivery"
+              ? "Not set yet"
+              : "None",
         ],
         ["Total group quantity", order.quantity_ordered],
       ],
@@ -179,6 +183,8 @@ function OrderSheet({ order, onClose }) {
       <div className="space-y-5">
         <PurchaseSummary membership={getMembership(order)} />
         <OrderProgress status={order.status} />
+
+        {fee && <DeliveryFeePanel item={fee} onChanged={onChanged} />}
 
         {sections.map(([title, items]) => (
           <section
@@ -221,6 +227,8 @@ export default function MyOrders() {
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
   const [viewingOrder, setViewingOrder] = useState(null);
+  // Delivery fee details for each order, keyed by order id.
+  const [fees, setFees] = useState({});
 
   const loadOrders = useCallback(async ({ silent = false } = {}) => {
     if (silent) setRefreshing(true);
@@ -244,6 +252,13 @@ export default function MyOrders() {
       } while (page <= totalPages);
 
       setOrders(list);
+
+      const mine = await memberService.getMyDeliveries();
+      setFees(
+        Object.fromEntries(
+          (mine?.data?.deliveries || []).map((item) => [item.order.id, item])
+        )
+      );
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -260,6 +275,7 @@ export default function MyOrders() {
   }, [loadOrders]);
 
   const closeSheet = useCallback(() => setViewingOrder(null), []);
+  const refresh = useCallback(() => loadOrders({ silent: true }), [loadOrders]);
 
   const countFor = (status) =>
     status === "all"
@@ -409,6 +425,8 @@ export default function MyOrders() {
                 <OrderCard
                   key={order.id}
                   order={order}
+                  fee={fees[order.id]}
+                  onChanged={refresh}
                   onView={setViewingOrder}
                 />
               ))}
@@ -433,7 +451,14 @@ export default function MyOrders() {
         )}
       </div>
 
-      {viewingOrder && <OrderSheet order={viewingOrder} onClose={closeSheet} />}
+      {viewingOrder && (
+        <OrderSheet
+          order={viewingOrder}
+          fee={fees[viewingOrder.id]}
+          onChanged={refresh}
+          onClose={closeSheet}
+        />
+      )}
     </div>
   );
 }

@@ -87,6 +87,7 @@ const STYLES = `
   .cm-road { animation: cm-road 0.8s linear infinite; }
   .cm-fly { animation: cm-fly 3s ease-in-out infinite; transform-origin: 50% 50%; }
   .cm-trail { animation: cm-trail 1.2s linear infinite; }
+  .cm-wheel { animation: cm-spin 0.7s linear infinite; transform-origin: 50% 50%; }
   .cm-confetti {
     position: absolute;
     top: 0;
@@ -96,7 +97,7 @@ const STYLES = `
 
   @media (prefers-reduced-motion: reduce) {
     .cm-backdrop, .cm-sheet, .cm-pop, .cm-ring, .cm-float, .cm-spark, .cm-coin,
-    .cm-draw, .cm-spin, .cm-drive, .cm-bob, .cm-road, .cm-fly, .cm-trail { animation: none; }
+    .cm-draw, .cm-spin, .cm-drive, .cm-bob, .cm-road, .cm-fly, .cm-trail, .cm-wheel { animation: none; }
     .cm-confetti { display: none; }
   }
 `;
@@ -291,6 +292,59 @@ function OrderScene() {
   );
 }
 
+// A wheel whose spokes turn while the rider is on the road.
+function Wheel({ cx }) {
+  return (
+    <g className="cm-wheel">
+      <circle cx={cx} cy="142" r="15" fill={CREAM} stroke={MAROON} strokeWidth="6" />
+      <path d={`M${cx - 10} 142 h20 M${cx} 132 v20`} stroke={MAROON} strokeWidth="2" strokeLinecap="round" />
+      <circle cx={cx} cy="142" r="3.5" fill={GOLD} />
+    </g>
+  );
+}
+
+// A delivery rider on a motorbike carrying the member's parcel.
+function RiderScene() {
+  return (
+    <SceneFrame label="A delivery rider on a motorbike carrying your parcel">
+      <path className="cm-road" d="M16 162 H224" stroke={MAROON} strokeWidth="3" strokeDasharray="14 14" strokeLinecap="round" opacity="0.35" />
+      <path className="cm-trail" d="M14 96 H40 M6 112 H34 M18 128 H38" stroke={MAROON} strokeWidth="3" strokeDasharray="12 8" strokeLinecap="round" opacity="0.4" />
+
+      <g className="cm-drive">
+        <g className="cm-bob">
+          {/* parcel strapped behind the rider */}
+          <rect x="50" y="76" width="42" height="38" rx="5" fill={GOLD} stroke={MAROON} strokeWidth="2.5" />
+          <path d="M50 88 H92 M71 76 V88" stroke={MAROON} strokeWidth="2.5" />
+          <path d="M52 118 H98" stroke={MAROON} strokeWidth="5" strokeLinecap="round" />
+
+          {/* body of the bike */}
+          <path d="M70 142 L88 120 H126 L140 134 H158 L170 108" fill="none" stroke={MAROON} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M92 120 H128 L138 134 H100 Z" fill={MAROON} />
+          <path d="M162 108 H178" stroke={MAROON} strokeWidth="5" strokeLinecap="round" />
+          <circle cx="175" cy="116" r="5" fill={GOLD} stroke={MAROON} strokeWidth="2" />
+
+          {/* rider */}
+          <path d="M108 112 L134 116 L142 134" fill="none" stroke={MAROON} strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M108 112 L122 80" stroke={MAROON} strokeWidth="17" strokeLinecap="round" />
+          <path d="M120 88 L142 102 L164 108" fill="none" stroke={MAROON} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="129" cy="63" r="14" fill={MAROON} />
+          <path d="M131 60 h11 a13 13 0 0 1 1 8 h-12 z" fill={BLUSH} />
+        </g>
+        <Wheel cx={70} />
+        <Wheel cx={162} />
+      </g>
+
+      <g className="cm-pop">
+        <circle cx="196" cy="54" r="19" fill={GOLD} stroke={MAROON} strokeWidth="2.5" />
+        <path className="cm-draw" d="M187 54 l7 7 l12 -14" fill="none" stroke={MAROON} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+      <Sparkle x={40} y={52} delay="0s" size={7} color={GOLD} />
+      <Sparkle x={92} y={36} delay="0.7s" size={5} />
+      <Sparkle x={212} y={102} delay="1.1s" size={5} color={GOLD} />
+    </SceneFrame>
+  );
+}
+
 function WithdrawalScene() {
   return (
     <SceneFrame label="A paper plane carrying your request away">
@@ -320,6 +374,7 @@ const SCENES = {
   payment: PaymentScene,
   fully_paid: FullyPaidScene,
   order_placed: OrderScene,
+  my_order_placed: RiderScene,
   withdrawal_requested: WithdrawalScene,
 };
 
@@ -404,6 +459,17 @@ function getContent(type, data, name) {
       message: "The supplier has the order. Members can now follow it through delivery.",
       action: "Track deliveries",
       to: data.actionTo,
+    },
+    // A member or group leader placing their OWN order.
+    my_order_placed: {
+      eyebrow: "Order confirmed",
+      title: "Your Order Has Been Placed!",
+      heading: data.reference ? `Order ${data.reference}` : group,
+      message:
+        "Your order has been placed successfully. You can now visit your orders page to follow its progress and stay updated on your delivery.",
+      action: "Track My Order",
+      to: data.actionTo || "/member/orders",
+      dismiss: "Close",
     },
     withdrawal_requested: {
       eyebrow: "Request received",
@@ -570,7 +636,7 @@ function CelebrationModal({ celebration, name, onClose, onAction }) {
                 onClick={onClose}
                 className="h-11 rounded-xl text-sm font-semibold text-text-muted transition hover:text-primary"
               >
-                Maybe later
+                {content.dismiss || "Maybe later"}
               </button>
             )}
           </div>

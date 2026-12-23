@@ -155,6 +155,46 @@ const isReplacementType = (adjustment) =>
 const isPositive = (value) => Number.isFinite(value) && value > 0;
 
 // Binds an input to one key of a form state object.
+const feeFilters = [
+  ["all", "All fee payments"],
+  ["unpaid", "Unpaid"],
+  ["paid", "Paid, awaiting confirmation"],
+  ["confirmed", "Confirmed"],
+];
+
+const FEE_STAGES = {
+  none: ["No fee", "bg-gray-100 text-gray-600"],
+  unpaid: ["Unpaid", "bg-amber-100 text-amber-700"],
+  to_confirm: ["Paid, confirm now", "bg-green-100 text-green-700"],
+  confirmed: ["Confirmed", "bg-primary-dark text-white"],
+  unverified: ["Paid, not verified", "bg-red-100 text-red-700"],
+};
+
+// Verified means Paystack itself reported success for the stored reference.
+const isVerified = (delivery) =>
+  Boolean(
+    delivery?.feePayments?.some(
+      (payment) =>
+        payment.status === "success" && payment.reference === delivery.fee_reference
+    )
+  );
+
+const feeStage = (delivery) => {
+  if (delivery?.fee_status === "unpaid") return "unpaid";
+  if (delivery?.fee_status !== "paid") return "none";
+  if (delivery.fee_confirmed_at) return "confirmed";
+  return isVerified(delivery) ? "to_confirm" : "unverified";
+};
+
+function FeeBadge({ delivery }) {
+  const [label, tone] = FEE_STAGES[feeStage(delivery)];
+  return (
+    <span className={`inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${tone}`}>
+      {label}
+    </span>
+  );
+}
+
 const bind = (form, setForm, key) => ({
   value: form[key],
   onChange: (event) => setForm({ ...form, [key]: event.target.value }),
@@ -359,6 +399,7 @@ export default function Deliveries() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [methodFilter, setMethodFilter] = useState("all");
+  const [feeFilter, setFeeFilter] = useState("all");
 
   const [selectedDelivery, setSelectedDelivery] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -370,7 +411,6 @@ export default function Deliveries() {
   const [adjustmentForm, setAdjustmentForm] = useState(initialAdjustmentForm);
   const [refundForm, setRefundForm] = useState(getInitialRefundForm);
   const [feeForm, setFeeForm] = useState({ delivery_fee: "" });
-  const [feeReference, setFeeReference] = useState("");
   const [selectedAgent, setSelectedAgent] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("");
 
@@ -391,6 +431,7 @@ export default function Deliveries() {
         const params = { page, limit: PAGE_SIZE };
         if (statusFilter !== "all") params.status = statusFilter;
         if (methodFilter !== "all") params.method = methodFilter;
+        if (feeFilter !== "all") params.fee = feeFilter;
 
         const result = getListFromResponse(
           await deliveryService.getDeliveries(params)
@@ -404,7 +445,7 @@ export default function Deliveries() {
         setLoading(false);
       }
     },
-    [statusFilter, methodFilter, showToast]
+    [statusFilter, methodFilter, feeFilter, showToast]
   );
 
   const loadAgents = useCallback(async () => {
@@ -445,6 +486,8 @@ export default function Deliveries() {
         member.group?.name,
         productOf(delivery).name,
         delivery.order?.id,
+        delivery.order?.reference,
+        delivery.fee_reference,
         delivery.delivery_address,
         delivery.recipient_phone,
         delivery.agent_id,
@@ -539,7 +582,6 @@ export default function Deliveries() {
     if (type === "fee") {
       setFeeForm({ delivery_fee: String(delivery.delivery_fee || "") });
     }
-    if (type === "confirmFee") setFeeReference("");
     if (type === "agent") setSelectedAgent(String(delivery.agent_id || ""));
     if (type === "status") setSelectedStatus(getStatusOptions()[0]?.value || "");
 
@@ -681,14 +723,9 @@ export default function Deliveries() {
   const submitFeeConfirmation = (event) => {
     event.preventDefault();
 
-    if (!feeReference.trim()) return fail("Enter the payment reference.");
-
     runAction(
-      () =>
-        deliveryService.confirmDeliveryFee(selectedDelivery.id, {
-          reference: feeReference.trim(),
-        }),
-      "Delivery fee payment confirmed."
+      () => deliveryService.confirmDeliveryFee(selectedDelivery.id, {}),
+      "Payment confirmed and the member has been notified."
     );
   };
 
@@ -741,6 +778,16 @@ export default function Deliveries() {
     (selectedDelivery?.adjustments || [])
       .filter(isReplacementType)
       .reduce((total, item) => total + Number(item.quantity || 0), 0);
+
+  // Why a verified payment cannot be confirmed yet, if anything.
+  const confirmBlocker =
+    selectedDelivery?.status !== "pending"
+      ? ""
+      : !selectedDelivery.method_chosen
+        ? "The member has not chosen pickup or delivery yet."
+        : usableQuantity !== Number(selectedDelivery.quantity_expected)
+          ? "Record all the goods as received before confirming."
+          : "";
 
   const renderActionModal = () => {
     if (!actionModal || !selectedDelivery) return null;
@@ -920,20 +967,21 @@ export default function Deliveries() {
         <FormModal
           {...common}
           title="Confirm delivery fee payment"
-          subtitle="Only confirm after the payment has actually been received."
+          subtitle="Paystack has verified this payment."
           onSubmit={submitFeeConfirmation}
-          label="Confirm payment"
+          label="Confirm and mark ready"
           loadingLabel="Confirming..."
         >
-          <AmountCard label="Delivery fee" value={formatMoney(delivery.delivery_fee)} />
-
-          <Field
-            label="Payment reference"
-            required
-            placeholder="Enter payment reference"
-            value={feeReference}
-            onChange={(event) => setFeeReference(event.target.value)}
+          <AmountCard
+            label="Verified delivery fee"
+            value={formatMoney(delivery.delivery_fee)}
+            hint={`${delivery.fee_reference} · ${formatDateTime(delivery.fee_paid_at)}`}
           />
+          <p className="text-sm text-text-muted">
+            {delivery.method === "pickup"
+              ? "The member will be told the order is ready and given the pickup address."
+              : "The member will be told to expect delivery within 1–2 days. This does not mark it as delivered."}
+          </p>
         </FormModal>
       );
     }
@@ -1141,7 +1189,7 @@ export default function Deliveries() {
                         ["Group", group.name],
                         ["Member quantity", units(member.quantity)],
                         ["Amount due", formatMoney(member.amount_due)],
-                        ["Order", order.id ? `#${order.id}` : "—"],
+                        ["Order", order.reference || (order.id ? `#${order.id}` : "—")],
                       ]}
                     />
                   </Section>
@@ -1174,11 +1222,33 @@ export default function Deliveries() {
                     <Rows
                       items={[
                         ["Fee", formatMoney(delivery.delivery_fee)],
-                        ["Fee status", <StatusBadge status={delivery.fee_status} />],
+                        ["Method", titleCase(delivery.method)],
+                        ["Payment status", <FeeBadge delivery={delivery} />],
+                        [
+                          "Paystack verification",
+                          isVerified(delivery) ? "Verified" : "Not verified",
+                        ],
                         ["Payment reference", delivery.fee_reference],
                         ["Paid at", formatDateTime(delivery.fee_paid_at)],
+                        ["Confirmed by", delivery.feeConfirmedBy?.full_name],
+                        ["Confirmed at", formatDateTime(delivery.fee_confirmed_at)],
                       ]}
                     />
+
+                    {(delivery.feePayments || [])
+                      .filter((payment) => payment.status === "unapplied")
+                      .map((payment) => (
+                        <p key={payment.id} className="mt-3 break-words rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                          Money received but not applied: {formatMoney(payment.amount)},{" "}
+                          {payment.reference}. {payment.problem} Check it in Paystack.
+                        </p>
+                      ))}
+
+                    {feeStage(delivery) === "to_confirm" && !isFinished && confirmBlocker && (
+                      <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
+                        {confirmBlocker}
+                      </p>
+                    )}
 
                     <div className="mt-4 flex flex-wrap gap-2">
                       {canManageFee && delivery.fee_status !== "paid" && (
@@ -1192,17 +1262,17 @@ export default function Deliveries() {
                         </button>
                       )}
 
-                      {Number(delivery.delivery_fee) > 0 &&
-                        delivery.fee_status !== "paid" && (
-                          <button
-                            type="button"
-                            className={inlinePrimary}
-                            onClick={() => openAction("confirmFee")}
-                          >
-                            <CheckCircle2 size={16} />
-                            Confirm payment
-                          </button>
-                        )}
+                      {feeStage(delivery) === "to_confirm" && !isFinished && (
+                        <button
+                          type="button"
+                          className={inlinePrimary}
+                          disabled={detailLoading || Boolean(confirmBlocker)}
+                          onClick={() => openAction("confirmFee")}
+                        >
+                          <CheckCircle2 size={16} />
+                          Confirm payment
+                        </button>
+                      )}
                     </div>
                   </Section>
 
@@ -1417,8 +1487,8 @@ export default function Deliveries() {
             <div className="min-w-0">
               <p className="max-w-xs truncate font-bold">{product.name}</p>
               <p className={`mt-0.5 max-w-xs truncate text-xs ${mutedCell}`}>
-                {row.groupMember?.group?.name || "—"} · Order #
-                {row.order?.id || "—"}
+                {row.groupMember?.group?.name || "—"} ·{" "}
+                {row.order?.reference || `Order #${row.order?.id || "—"}`}
               </p>
             </div>
           </div>
@@ -1443,13 +1513,20 @@ export default function Deliveries() {
     },
     {
       key: "fee",
-      label: "Fee",
+      label: "Delivery fee",
       render: (row) => (
         <div className="text-left">
           <p className="font-bold">{formatMoney(row.delivery_fee)}</p>
           <div className="mt-1">
-            <StatusBadge status={row.fee_status} />
+            <FeeBadge delivery={row} />
           </div>
+          {row.fee_reference && (
+            <p className={`mt-1 text-xs ${mutedCell}`}>
+              {row.fee_reference}
+              <br />
+              {formatDateTime(row.fee_paid_at)}
+            </p>
+          )}
         </div>
       ),
     },
@@ -1545,7 +1622,7 @@ export default function Deliveries() {
         </div>
 
         {/* Search and method filter */}
-        <div className="grid gap-3 md:grid-cols-[1fr_220px]">
+        <div className="grid gap-3 md:grid-cols-[1fr_180px_250px]">
           <div className="relative">
             <Search
               size={18}
@@ -1568,6 +1645,19 @@ export default function Deliveries() {
             <option value="all">All methods</option>
             <option value="pickup">Pickup</option>
             <option value="delivery">Delivery</option>
+          </select>
+
+          <select
+            value={feeFilter}
+            onChange={(event) => setFeeFilter(event.target.value)}
+            aria-label="Delivery fee payment status"
+            className="rounded-xl border border-line bg-white px-3 py-3 text-sm outline-none focus:border-primary"
+          >
+            {feeFilters.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </div>
 

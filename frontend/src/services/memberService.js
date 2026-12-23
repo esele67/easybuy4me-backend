@@ -127,6 +127,20 @@ const memberService = {
     return response.data;
   },
 
+  // Delivery fee. Like group payments, this only STARTS checkout: the backend
+  // marks it paid after verifying with Paystack.
+  payDeliveryFee: async (deliveryId) => {
+    const response = await api.post(`/deliveries/${deliveryId}/fee/pay`);
+    return response.data;
+  },
+
+  getDeliveryFeeStatus: async (reference) => {
+    const response = await api.get(
+      `/deliveries/fee-payments/${encodeURIComponent(reference)}`
+    );
+    return response.data;
+  },
+
   // Withdrawals
   getMyWithdrawals: async (params = {}) => {
     const response = await api.get("/withdrawals/me", { params });

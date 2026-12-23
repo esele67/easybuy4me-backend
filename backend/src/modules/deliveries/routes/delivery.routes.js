@@ -10,6 +10,7 @@ import {
   chooseDeliveryMethodSchema,
 } from "../validators/delivery.validator.js";
 import * as memberDeliveries from "../services/member-delivery.service.js";
+import * as feePayments from "../services/delivery-fee.service.js";
 
 import {
   getAssignedDeliveries,
@@ -73,6 +74,29 @@ router.patch(
     const data = parse(chooseDeliveryMethodSchema, req.body);
     const delivery = await memberDeliveries.chooseMethod(id, data, req.user.id);
     res.json({ success: true, message: "Delivery preference saved.", data: { delivery } });
+  })
+);
+
+// Delivery fee: pay, then verify after returning from Paystack.
+router.post(
+  "/:id/fee/pay",
+  authorize("member", "group_leader"),
+  blockOldOrders,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(deliveryIdSchema, req.params);
+    const data = await feePayments.initiateDeliveryFeePayment(id, req.user);
+    res.json({ success: true, message: "Continue to Paystack to pay.", data });
+  })
+);
+router.get(
+  "/fee-payments/:reference",
+  authorize("member", "group_leader", "admin", "super_admin"),
+  asyncHandler(async (req, res) => {
+    const data = await feePayments.getDeliveryFeePaymentStatus(
+      String(req.params.reference),
+      req.user
+    );
+    res.json({ success: true, data });
   })
 );
 

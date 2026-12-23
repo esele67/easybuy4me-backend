@@ -11,7 +11,6 @@ import {
   updateDeliveryFeeSchema,
   assignDeliveryAgentSchema,
   deliveryQuerySchema,
-  confirmDeliveryFeeSchema,
   deliveryStatusSchema,
 } from "../validators/delivery.validator.js";
 
@@ -48,8 +47,9 @@ export const getAssignedDeliveries = asyncHandler(async (req, res) => {
 });
 
 export const getDeliveries = asyncHandler(async (req, res) => {
-  const query = validate(deliveryQuerySchema, req.query);
-  const result = await deliveryService.listDeliveries(query);
+  const { fee, ...rest } = req.query;
+  const query = validate(deliveryQuerySchema, rest);
+  const result = await deliveryService.listDeliveries(query, fee);
 
   res.json({
     success: true,
@@ -153,9 +153,7 @@ export const updateDeliveryFee = asyncHandler(async (req, res) => {
 
 export const confirmDeliveryFee = asyncHandler(async (req, res) => {
   const { id } = validate(deliveryIdSchema, req.params);
-  const { reference } = validate(confirmDeliveryFeeSchema, req.body);
-
-  const delivery = await deliveryService.confirmDeliveryFee(id, reference);
+  const delivery = await deliveryService.confirmDeliveryFee(id, req.user);
 
   res.json({
     success: true,

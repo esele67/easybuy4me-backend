@@ -1,9 +1,11 @@
 import Decimal from "decimal.js";
+import { Op } from "sequelize";
 
 import {
   sequelize,
   Delivery,
   DeliveryAdjustment,
+  DeliveryFeePayment,
   GroupMember,
   Contribution,
   User,
@@ -11,6 +13,10 @@ import {
   PurchasingGroup,
 } from "../../../models/index.js";
 import ApiError from "../../../utils/ApiError.js";
+import {
+  announceFeeConfirmed,
+  announceFeeSet,
+} from "./delivery-fee.service.js";
 
 const deliveryIncludes = [
   {
@@ -40,6 +46,33 @@ const deliveryIncludes = [
     model: User,
     as: "agent",
     attributes: ["id", "full_name", "email", "phone", "profile_picture_url"],
+  },
+  {
+    model: User,
+    as: "feeConfirmedBy",
+    attributes: ["id", "full_name"],
+  },
+];
+
+// Payment attempts are for administrators only.
+const adminIncludes = [
+  ...deliveryIncludes,
+  {
+    model: DeliveryFeePayment,
+    as: "feePayments",
+    separate: true,
+    attributes: [
+      "id",
+      "delivery_id",
+      "amount",
+      "reference",
+      "status",
+      "channel",
+      "paid_at",
+      "problem",
+      "createdAt",
+    ],
+    order: [["id", "DESC"]],
   },
 ];
 
@@ -94,18 +127,25 @@ export async function getAssignedDeliveries(userId) {
   });
 }
 
-export async function listDeliveries(query) {
+const feeFilters = {
+  unpaid: { fee_status: "unpaid" },
+  paid: { fee_status: "paid", fee_confirmed_at: null },
+  confirmed: { fee_status: "paid", fee_confirmed_at: { [Op.ne]: null } },
+};
+
+export async function listDeliveries(query, fee) {
   const where = {};
 
   if (query.status) where.status = query.status;
   if (query.method) where.method = query.method;
+  if (Object.hasOwn(feeFilters, fee)) Object.assign(where, feeFilters[fee]);
 
   const page = query.page || 1;
   const limit = query.limit || 20;
 
   const { rows, count } = await Delivery.findAndCountAll({
     where,
-    include: deliveryIncludes,
+    include: adminIncludes,
     order: [["createdAt", "DESC"]],
     limit,
     offset: (page - 1) * limit,
@@ -125,7 +165,9 @@ export async function listDeliveries(query) {
 
 export async function getDeliveryById(deliveryId, user) {
   const delivery = await Delivery.findByPk(deliveryId, {
-    include: deliveryIncludes,
+    include: ["admin", "super_admin"].includes(user.role)
+      ? adminIncludes
+      : deliveryIncludes,
   });
 
   if (!delivery) throw new ApiError(404, "Delivery record not found.");
@@ -502,7 +544,7 @@ export async function recordGoodsReceived(deliveryId, data) {
 }
 
 export async function updateDeliveryFee(deliveryId, amount) {
-  return sequelize.transaction(async (transaction) => {
+  const { delivery, announce } = await sequelize.transaction(async (transaction) => {
     const delivery = await getDelivery(deliveryId, transaction, true);
 
     if (delivery.status === "completed" || delivery.status === "cancelled") {
@@ -515,11 +557,17 @@ export async function updateDeliveryFee(deliveryId, amount) {
       throw new ApiError(400, "Enter a valid delivery fee.");
     }
 
-    if (delivery.fee_status === "paid" && fee !== Number(delivery.delivery_fee)) {
-      throw new ApiError(
-        400,
-        "A paid delivery fee cannot be changed."
-      );
+    const unchanged = fee === Number(delivery.delivery_fee);
+
+    if (delivery.fee_status === "paid") {
+      if (!unchanged) {
+        throw new ApiError(400, "A paid delivery fee cannot be changed.");
+      }
+      return { delivery, announce: false };
+    }
+
+    if (unchanged && delivery.fee_status === "unpaid") {
+      return { delivery, announce: false };
     }
 
     await delivery.update(
@@ -532,33 +580,98 @@ export async function updateDeliveryFee(deliveryId, amount) {
       { transaction }
     );
 
-    return delivery;
+    return { delivery, announce: fee > 0 };
   });
+
+  if (announce) await announceFeeSet(delivery.id);
+
+  return delivery;
 }
 
-export async function confirmDeliveryFee(deliveryId, reference) {
-  return sequelize.transaction(async (transaction) => {
+// Goods must all be accounted for before anything is promised to the member.
+async function assertCanMarkReady(delivery, transaction) {
+  if (!delivery.method_chosen) {
+    throw new ApiError(400, "The member must choose a delivery method first.");
+  }
+
+  const adjustments = await DeliveryAdjustment.findAll({
+    where: { delivery_id: delivery.id },
+    transaction,
+  });
+
+  const replaced = adjustments
+    .filter((item) => item.type.startsWith("replacement_"))
+    .reduce((sum, item) => sum + Number(item.quantity), 0);
+
+  const usableQuantity =
+    Number(delivery.quantity_received) -
+    Number(delivery.quantity_damaged) +
+    replaced;
+
+  if (usableQuantity !== Number(delivery.quantity_expected)) {
+    throw new ApiError(
+      400,
+      "Delivery cannot be marked ready until all expected units have been received in good condition or replaced."
+    );
+  }
+}
+
+/**
+ * Admin's operational confirmation of a fee Paystack has ALREADY verified.
+ * It never marks anything as paid.
+ */
+export async function confirmDeliveryFee(deliveryId, admin) {
+  await sequelize.transaction(async (transaction) => {
     const delivery = await getDelivery(deliveryId, transaction, true);
+    const order = await Order.findByPk(delivery.order_id, { transaction });
 
-    if (Number(delivery.delivery_fee) <= 0) {
-      throw new ApiError(400, "This delivery has no fee to confirm.");
+    if (
+      ["completed", "cancelled"].includes(delivery.status) ||
+      order.status === "cancelled"
+    ) {
+      throw new ApiError(400, "This delivery can no longer be changed.");
     }
 
-    if (delivery.fee_status === "paid") {
-      throw new ApiError(400, "This delivery fee is already confirmed.");
+    if (delivery.fee_confirmed_at) {
+      throw new ApiError(409, "This delivery fee is already confirmed.");
     }
+
+    if (delivery.fee_status !== "paid") {
+      throw new ApiError(400, "The delivery fee has not been paid.");
+    }
+
+    const verified = await DeliveryFeePayment.findOne({
+      where: {
+        delivery_id: delivery.id,
+        reference: delivery.fee_reference,
+        status: "success",
+      },
+      transaction,
+    });
+
+    if (!verified) {
+      throw new ApiError(
+        400,
+        "There is no verified Paystack payment for this delivery fee."
+      );
+    }
+
+    const pending = delivery.status === "pending";
+    if (pending) await assertCanMarkReady(delivery, transaction);
 
     await delivery.update(
       {
-        fee_status: "paid",
-        fee_reference: reference,
-        fee_paid_at: new Date(),
+        fee_confirmed_at: new Date(),
+        fee_confirmed_by: admin.id,
+        ...(pending ? { status: "ready" } : {}),
       },
       { transaction }
     );
-
-    return delivery;
   });
+
+  await announceFeeConfirmed(deliveryId);
+
+  return Delivery.findByPk(deliveryId, { include: adminIncludes });
 }
 
 export async function assignDeliveryAgent(deliveryId, agentId) {
@@ -610,44 +723,14 @@ export async function updateDeliveryStatus(deliveryId, status, user) {
     }
 
     if (status === "ready") {
-      if (!delivery.method_chosen) {
-        throw new ApiError(
-          400,
-          "The member must choose a delivery method first."
-        );
-      }
-
-      const adjustments = await DeliveryAdjustment.findAll({
-        where: { delivery_id: delivery.id },
-        transaction,
-      });
-
-      const replacementDamaged = adjustments
-        .filter((item) => item.type === "replacement_for_damaged")
-        .reduce((sum, item) => sum + Number(item.quantity), 0);
-
-      const replacementMissing = adjustments
-        .filter((item) => item.type === "replacement_for_missing")
-        .reduce((sum, item) => sum + Number(item.quantity), 0);
-
-      const usableQuantity =
-        Number(delivery.quantity_received) -
-        Number(delivery.quantity_damaged) +
-        replacementDamaged +
-        replacementMissing;
-
-      if (usableQuantity !== Number(delivery.quantity_expected)) {
-        throw new ApiError(
-          400,
-          "Delivery cannot be marked ready until all expected units have been received in good condition or replaced."
-        );
-      }
+      await assertCanMarkReady(delivery, transaction);
 
       if (!["none", "paid"].includes(delivery.fee_status)) {
-        throw new ApiError(
-          400,
-          "The delivery fee must be confirmed first."
-        );
+        throw new ApiError(400, "The delivery fee must be paid first.");
+      }
+
+      if (delivery.fee_status === "paid" && !delivery.fee_confirmed_at) {
+        throw new ApiError(400, "Confirm the delivery fee payment first.");
       }
 
       if (delivery.status !== "pending") {
@@ -699,3 +782,4 @@ export async function updateDeliveryStatus(deliveryId, status, user) {
     });
   });
 }
+

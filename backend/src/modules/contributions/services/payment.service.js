@@ -18,6 +18,10 @@ import {
   confirmLockedContribution,
   runPostConfirmationEffects,
 } from "./contribution.service.js";
+import {
+  expireStaleDeliveryFeePayments,
+  processDeliveryFeeReference,
+} from "../../deliveries/services/delivery-fee.service.js";
 
 const CURRENCY = "NGN";
 const ADMIN_ROLES = ["admin", "super_admin"];
@@ -305,7 +309,8 @@ export async function processPaystackReference(reference) {
     attributes: ["id", "status"],
   });
 
-  if (!record) return { found: false };
+  // Not a contribution: it may be a delivery-fee payment (same webhook).
+  if (!record) return processDeliveryFeeReference(reference);
 
   if (record.status === "confirmed") {
     await ensureReceipt(record.id);
@@ -589,7 +594,8 @@ export async function expireStalePaystackPayments({ membershipId } = {}) {
     limit: 50,
   });
 
-  let expired = 0;
+  // The scheduled (unfiltered) run also settles stale delivery-fee attempts.
+  let expired = membershipId ? 0 : await expireStaleDeliveryFeePayments();
 
   for (const row of stale) {
     try {

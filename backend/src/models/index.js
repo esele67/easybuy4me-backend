@@ -767,6 +767,15 @@ export const Delivery = sequelize.define("Delivery", {
     type: DataTypes.DATE,
     allowNull: true
   },
+  // Admin's operational confirmation, separate from Paystack verification.
+  fee_confirmed_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  fee_confirmed_by: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: true
+  },
   status: {
     type: DataTypes.ENUM(
       "pending",
@@ -795,6 +804,72 @@ export const Delivery = sequelize.define("Delivery", {
   indexes: [
     { unique: true, fields: ["order_id", "group_member_id"] },
     { fields: ["agent_id", "status"] }
+  ]
+});
+
+// DELIVERY FEE PAYMENTS: one row per Paystack attempt. Kept apart from
+// contributions so group money calculations are unaffected.
+export const DeliveryFeePayment = sequelize.define("DeliveryFeePayment", {
+  id,
+  delivery_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  user_id: {
+    type: DataTypes.BIGINT.UNSIGNED,
+    allowNull: false
+  },
+  amount: {
+    ...money,
+    allowNull: false
+  },
+  reference: {
+    type: DataTypes.STRING(100),
+    allowNull: false,
+    unique: true
+  },
+  status: {
+    type: DataTypes.ENUM("pending", "success", "failed", "abandoned", "unapplied"),
+    allowNull: false,
+    defaultValue: "pending"
+  },
+  authorization_url: {
+    type: DataTypes.STRING(500),
+    allowNull: true
+  },
+  transaction_id: {
+    type: DataTypes.STRING(40),
+    allowNull: true
+  },
+  channel: {
+    type: DataTypes.STRING(30),
+    allowNull: true
+  },
+  gateway_response: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
+  problem: {
+    type: DataTypes.STRING(300),
+    allowNull: true
+  },
+  paid_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  verified_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  expires_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  }
+}, {
+  ...defineOptions("delivery_fee_payments"),
+  indexes: [
+    { fields: ["delivery_id", "status"] },
+    { fields: ["status", "expires_at"] }
   ]
 });
 
@@ -1176,6 +1251,23 @@ Delivery.belongsTo(GroupMember, {
   as: "groupMember"
 });
 
+// Delivery fee payments
+Delivery.hasMany(DeliveryFeePayment, {
+  foreignKey: "delivery_id",
+  as: "feePayments",
+  constraints: false
+});
+DeliveryFeePayment.belongsTo(Delivery, {
+  foreignKey: "delivery_id",
+  as: "delivery",
+  constraints: false
+});
+Delivery.belongsTo(User, {
+  foreignKey: "fee_confirmed_by",
+  as: "feeConfirmedBy",
+  constraints: false
+});
+
 // Delivery adjustments
 Delivery.hasMany(DeliveryAdjustment, {
   foreignKey: "delivery_id",
@@ -1254,6 +1346,7 @@ export default {
   Order,
   Delivery,
   DeliveryAdjustment,
+  DeliveryFeePayment,
   OrderReconciliation,
   WithdrawalRequest
 };

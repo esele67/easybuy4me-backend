@@ -1,5 +1,15 @@
-import { sequelize, Delivery, GroupMember, Order, Product, PurchasingGroup, User } from "../../../models/index.js";
+import {
+  sequelize,
+  Delivery,
+  DeliveryFeePayment,
+  GroupMember,
+  Order,
+  Product,
+  PurchasingGroup,
+  User,
+} from "../../../models/index.js";
 import ApiError from "../../../utils/ApiError.js";
+import { confirmationMessage, pickupAddress } from "./delivery-fee.service.js";
 
 const include = (userId) => [
   {
@@ -16,6 +26,13 @@ const include = (userId) => [
   },
   { model: Order, as: "order" },
   { model: User, as: "agent", attributes: ["full_name", "phone"] },
+  {
+    model: DeliveryFeePayment,
+    as: "feePayments",
+    separate: true,
+    attributes: ["id", "delivery_id", "reference", "status"],
+    order: [["id", "DESC"]],
+  },
 ];
 
 // Only what a member needs: no supplier fields, admin notes or staff emails.
@@ -37,6 +54,25 @@ function toMemberView(delivery) {
     fee_status: delivery.fee_status,
     fee_reference: delivery.fee_reference,
     fee_paid_at: delivery.fee_paid_at,
+    fee_confirmed_at: delivery.fee_confirmed_at,
+    can_pay:
+      delivery.fee_status === "unpaid" &&
+      Number(delivery.delivery_fee) > 0 &&
+      !["completed", "cancelled"].includes(delivery.status) &&
+      Boolean(order.group_member_id) &&
+      order.status !== "cancelled",
+    latest_payment: delivery.feePayments?.[0]
+      ? {
+          reference: delivery.feePayments[0].reference,
+          status: delivery.feePayments[0].status,
+        }
+      : null,
+    pickup_address: delivery.method === "pickup" ? pickupAddress(order) : null,
+    instructions:
+      delivery.fee_confirmed_at &&
+      !["completed", "cancelled"].includes(delivery.status)
+        ? confirmationMessage(delivery.method, order)
+        : null,
     completed_at: delivery.completed_at,
     createdAt: delivery.createdAt,
     can_choose:
@@ -123,8 +159,11 @@ export async function chooseMethod(deliveryId, data, userId) {
         method_chosen: true,
         delivery_address: home ? data.delivery_address : null,
         recipient_phone: home ? data.recipient_phone : member.phone,
-        // An unpaid fee no longer applies to pickup.
-        ...(home ? {} : { delivery_fee: "0.00", fee_status: "none" }),
+        // An unpaid HOME delivery fee no longer applies after switching to
+        // pickup. A fee Admin set for a pickup order stays.
+        ...(!home && delivery.method === "delivery"
+          ? { delivery_fee: "0.00", fee_status: "none" }
+          : {}),
       },
       { transaction }
     );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Loader2, RefreshCw, Truck } from "lucide-react";
 
 import memberService from "../../services/memberService";
@@ -8,6 +8,7 @@ import Modal from "../../components/ui/Modal";
 import ProductThumb from "../../components/ui/ProductThumb";
 import Skeleton from "../../components/ui/Skeleton";
 import StepTracker from "../../components/member/StepTracker";
+import DeliveryFeePanel from "../../components/member/DeliveryFeePanel";
 import {
   Card,
   EmptyState,
@@ -59,8 +60,19 @@ const productOf = (item) => ({
 });
 
 const feeText = (item) => {
-  if (item.method !== "delivery") return "None";
-  return Number(item.delivery_fee) > 0 ? money(item.delivery_fee) : "Not set yet";
+  if (Number(item.delivery_fee) > 0) return money(item.delivery_fee);
+  return item.method === "delivery" ? "Not set yet" : "None";
+};
+
+// What to tell the member when Paystack sends them back here.
+const RETURN_MESSAGES = {
+  checking: ["bg-cream text-text", "Checking your payment with Paystack..."],
+  success: ["bg-green-50 text-green-800", "Payment received. An admin will confirm it and send your instructions."],
+  pending: ["bg-amber-50 text-amber-800", "Paystack has not received this payment yet. You can try again below."],
+  failed: ["bg-red-50 text-red-700", "The payment failed. You have not been marked as paid, so you can try again."],
+  abandoned: ["bg-amber-50 text-amber-800", "The payment was not completed. You can try again."],
+  unapplied: ["bg-red-50 text-red-700", "Your payment arrived but could not be applied. Please contact us on +234 903 151 4346."],
+  unknown: ["bg-amber-50 text-amber-800", "We could not check your payment just now. Refresh in a moment before paying again."],
 };
 
 function StatusBadge({ status }) {
@@ -233,6 +245,8 @@ function DeliverySheet({ item, onClose, onSaved }) {
 
         <Progress item={item} />
 
+        <DeliveryFeePanel item={item} onChanged={onSaved} />
+
         <Details
           title="Order"
           rows={[
@@ -267,7 +281,7 @@ function DeliverySheet({ item, onClose, onSaved }) {
                     : []),
                 ]
               : [
-                  ["Pickup location", item.order.pickup_location],
+                  ["Pickup location", item.pickup_address || item.order.pickup_location],
                   [
                     "Ready to collect",
                     item.status === "ready"
@@ -280,32 +294,15 @@ function DeliverySheet({ item, onClose, onSaved }) {
                     "Expected date",
                     formatDate(item.order.expected_delivery_date, "Not set"),
                   ],
-                  ["Bring", "Your order reference"],
+                  [
+                    "Bring",
+                    item.fee_status === "paid"
+                      ? "Your order reference and Paystack email receipt"
+                      : "Your order reference",
+                  ],
                 ]
           }
         />
-
-        {home && (
-          <Details
-            title="Delivery fee"
-            rows={[
-              ["Amount", feeText(item)],
-              ["Status", <StatusBadge key="fee" status={item.fee_status} />],
-              ["Reference", item.fee_reference],
-              [
-                "Date paid",
-                item.fee_paid_at ? formatDate(item.fee_paid_at, "—") : null,
-              ],
-            ]}
-          />
-        )}
-
-        {item.fee_status === "unpaid" && (
-          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-            You owe {money(item.delivery_fee)}. Pay EasyBuy4Me and an admin will
-            confirm it. Your delivery waits until then.
-          </p>
-        )}
 
         {item.can_choose && (
           <MethodForm key={item.id} item={item} onSaved={onSaved} />
@@ -321,6 +318,8 @@ export default function MyDeliveries() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("all");
   const [viewingId, setViewingId] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const [returned, setReturned] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -340,6 +339,24 @@ export default function MyDeliveries() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Back from Paystack: ask the backend to verify. Coming back proves nothing.
+  const returnReference = params.get("reference") || params.get("trxref");
+
+  useEffect(() => {
+    if (!returnReference?.startsWith("EB4M-DF-")) return;
+
+    setParams({}, { replace: true });
+    setReturned("checking");
+
+    memberService
+      .getDeliveryFeeStatus(returnReference)
+      .then(async (response) => {
+        setReturned(response.data.status);
+        await load();
+      })
+      .catch(() => setReturned("unknown"));
+  }, [returnReference, setParams, load]);
 
   const closeSheet = useCallback(() => setViewingId(null), []);
 
@@ -380,6 +397,12 @@ export default function MyDeliveries() {
 
       <div className="space-y-5">
         <ErrorBanner message={error} onRetry={load} />
+
+        {RETURN_MESSAGES[returned] && (
+          <p role="status" className={`rounded-2xl p-4 text-sm font-semibold ${RETURN_MESSAGES[returned][0]}`}>
+            {RETURN_MESSAGES[returned][1]}
+          </p>
+        )}
 
         <div className="flex items-center gap-3">
           <Card className="min-w-0 flex-1 p-4">
@@ -462,6 +485,8 @@ export default function MyDeliveries() {
                     Choose how you want to receive this order.
                   </p>
                 )}
+
+                <DeliveryFeePanel item={item} onChanged={load} />
 
                 <button
                   type="button"

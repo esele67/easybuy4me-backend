@@ -5,13 +5,15 @@ import orderService from "../../services/orderService";
 import productService from "../../services/productService";
 import reviewService from "../../services/reviewService";
 import { useToast } from "../../context/ToastContext";
+import { useCelebration } from "../../context/CelebrationContext";
 
 const card = "space-y-3 rounded-2xl border border-line bg-cream p-4 shadow-sm sm:p-6";
 const input = "w-full rounded-xl border border-line bg-white px-4 py-3 text-sm";
 const button =
   "rounded-xl bg-primary-dark px-5 py-3 text-sm font-semibold text-white disabled:opacity-50";
 
-function useSubmit(onDone) {
+// onSuccess, when given, replaces the success toast.
+function useSubmit(onDone, onSuccess) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -20,7 +22,8 @@ function useSubmit(onDone) {
     setBusy(true);
     try {
       const response = await call();
-      showToast(response.message, "success");
+      if (onSuccess) onSuccess(response);
+      else showToast(response.message, "success");
       await onDone();
     } catch (error) {
       showToast(error.response?.data?.message || "Something went wrong.", "error");
@@ -32,11 +35,20 @@ function useSubmit(onDone) {
   return [busy, submit];
 }
 
-function OrderForm({ membershipId, pickupLocation, onDone }) {
+function OrderForm({ membershipId, pickupLocation, groupName, ordersPath, onDone }) {
+  const { celebrate } = useCelebration();
   const [method, setMethod] = useState("pickup");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
-  const [busy, submit] = useSubmit(onDone);
+  // Runs only after the backend has created the order. The modal is global, so
+  // it stays open when this form disappears on refresh.
+  const [busy, submit] = useSubmit(onDone, (response) =>
+    celebrate("my_order_placed", {
+      groupName,
+      reference: response?.data?.order?.reference,
+      actionTo: ordersPath,
+    })
+  );
 
   return (
     <form className={card}
@@ -191,7 +203,7 @@ export default function GroupActions({ data, onDone }) {
     <>
       {actions.can_order && (
         <OrderForm membershipId={data.my_membership_id} pickupLocation={data.pickup_location}
-          onDone={onDone} />
+          groupName={group.name} ordersPath={ordersPath} onDone={onDone} />
       )}
       {order && (
         <p className="rounded-2xl bg-blush p-4 text-sm font-semibold text-primary-dark">
