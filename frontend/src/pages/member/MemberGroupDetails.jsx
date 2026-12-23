@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ChevronDown,
   Flag,
+  History,
   LogOut,
+  Phone,
   RefreshCw,
   Undo2,
   UserMinus,
@@ -108,6 +110,9 @@ const percentOf = (value, total) =>
     ? Math.min(100, Math.max(0, (Number(value) / Number(total)) * 100))
     : 0;
 
+// Keeps digits and a leading + so the phone dialler accepts the number.
+const dialHref = (phone) => `tel:${String(phone).replace(/[^\d+]/g, "")}`;
+
 function FactRow({ label, value }) {
   return (
     <div className="flex items-start justify-between gap-4 px-4 py-3">
@@ -144,6 +149,58 @@ function Avatar({ member, highlight = false }) {
     >
       {String(member.full_name || "?").charAt(0).toUpperCase()}
     </UserAvatar>
+  );
+}
+
+// The group leader's contact card. Only the leader's number is ever shown to
+// members; other members' phone numbers stay private.
+function LeaderContactCard({ name, phone, picture }) {
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-3">
+        <UserAvatar
+          user={{ profile_picture_url: picture }}
+          alt={name || "Group leader"}
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-dark text-base font-extrabold text-white"
+        >
+          {String(name || "L").charAt(0).toUpperCase()}
+        </UserAvatar>
+
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-bold text-text">
+            {name || "Group leader"}
+          </p>
+          <p className="text-xs text-text-muted">Group leader</p>
+
+          {phone ? (
+            <p className="mt-1 truncate text-sm font-semibold text-text">
+              {phone}
+            </p>
+          ) : (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-text-muted">
+              <Phone size={13} className="shrink-0" />
+              Phone number not available yet
+            </p>
+          )}
+        </div>
+
+        {phone && (
+          <a
+            href={dialHref(phone)}
+            aria-label={`Call ${name || "the group leader"}`}
+            title={`Call ${name || "the group leader"}`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blush text-primary-dark transition active:scale-90"
+          >
+            <Phone size={18} />
+          </a>
+        )}
+      </div>
+
+      <p className="mt-3 text-xs leading-5 text-text-muted">
+        Call your group leader if you have a question about this group. Other
+        members' phone numbers are kept private.
+      </p>
+    </Card>
   );
 }
 
@@ -211,6 +268,7 @@ function MyMembershipCard({ member, canPay, membershipId }) {
 }
 
 // A participant in the group list: full name, units and payment status.
+// No phone number is shown here: members only see the group leader's.
 function MemberRow({ member, isCreator }) {
   const [label, tone] = PAYMENT[member.payment_status] || PAYMENT.yet_to_pay;
   const inactive = INACTIVE.includes(member.membership_status);
@@ -296,12 +354,14 @@ function MemberSummary({ members }) {
 
 // ---------------------------------------------------------------------------
 // Group activity
-// Reads data.activity when the API sends it: an array of
-//   { id, type, member_name, is_you, created_at, amount? }
-// with type one of: created, joined, payment, withdrawal_requested,
-// withdrawn (or left), removed. The amount of another member's payment is
-// never shown. Until the API sends data.activity, a list is built from the
-// members' current statuses so the card is never empty for those events.
+// Reads data.activity when the API sends it. Two shapes are understood:
+//   1. The group leader's events:  { at, message }
+//   2. Typed events: { id, type, member_name, is_you, created_at, amount? }
+//      with type one of: created, joined, payment, withdrawal_requested,
+//      withdrawn (or left), removed.
+// The amount of another member's payment is never shown for typed events.
+// Until the API sends data.activity, a short list is built from the members'
+// current statuses.
 // ---------------------------------------------------------------------------
 const ACTIVITY_STYLE = {
   created: { icon: Flag, tone: "bg-green-100 text-green-700" },
@@ -310,12 +370,18 @@ const ACTIVITY_STYLE = {
   withdrawal_requested: { icon: Undo2, tone: "bg-purple-100 text-purple-700" },
   withdrawn: { icon: LogOut, tone: "bg-gray-200 text-gray-700" },
   removed: { icon: UserMinus, tone: "bg-red-100 text-red-700" },
+  message: { icon: History, tone: "bg-blush text-primary-dark" },
 };
 
-const activityType = (type) => (type === "left" ? "withdrawn" : type);
+const activityType = (item) => {
+  if (!item.type) return "message";
+  return item.type === "left" ? "withdrawn" : item.type;
+};
+
+const activityWhen = (item) => item.created_at ?? item.createdAt ?? item.at;
 
 const activitySentence = (item) => {
-  const type = activityType(item.type);
+  const type = activityType(item);
   const you = Boolean(item.is_you);
   const name = you ? "You" : item.member_name || "A member";
 
@@ -335,7 +401,7 @@ const activitySentence = (item) => {
     case "removed":
       return [name, you ? "were removed from the group" : "was removed from the group"];
     default:
-      return [name, item.message || "had an update"];
+      return [null, item.message || "Group update"];
   }
 };
 
@@ -369,11 +435,11 @@ function ActivityCard({ activity, members }) {
         : activityFromMembers(members);
 
     return [...source].sort(
-      (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+      (a, b) =>
+        (new Date(activityWhen(b) || 0).getTime() || 0) -
+        (new Date(activityWhen(a) || 0).getTime() || 0)
     );
   }, [activity, members]);
-
-  if (items.length === 0) return null;
 
   const visible = expanded ? items : items.slice(0, ACTIVITY_PREVIEW);
 
@@ -381,45 +447,53 @@ function ActivityCard({ activity, members }) {
     <section>
       <SectionHeader title="Group activity" />
       <Card className="p-4">
-        <ul>
-          {visible.map((item, index) => {
-            const style =
-              ACTIVITY_STYLE[activityType(item.type)] || ACTIVITY_STYLE.joined;
-            const Icon = style.icon;
-            const [name, text] = activitySentence(item);
-            const when = whenText(item.created_at);
-            const isLast = index === visible.length - 1;
+        {items.length === 0 ? (
+          <p className="py-4 text-center text-sm text-text-muted">
+            No activity yet. People joining, paying or leaving this group will
+            show up here.
+          </p>
+        ) : (
+          <ul>
+            {visible.map((item, index) => {
+              const style =
+                ACTIVITY_STYLE[activityType(item)] || ACTIVITY_STYLE.message;
+              const Icon = style.icon;
+              const [name, text] = activitySentence(item);
+              const when = whenText(activityWhen(item));
+              const isLast = index === visible.length - 1;
 
-            return (
-              <li
-                key={item.id ?? index}
-                className={`relative flex gap-3 ${isLast ? "" : "pb-5"}`}
-              >
-                {!isLast && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-4 top-9 bottom-0 -ml-px w-px bg-line"
-                  />
-                )}
-
-                <span
-                  className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${style.tone}`}
+              return (
+                <li
+                  key={item.id ?? `${activityWhen(item)}-${index}`}
+                  className={`relative flex gap-3 ${isLast ? "" : "pb-5"}`}
                 >
-                  <Icon size={15} />
-                </span>
-
-                <div className="min-w-0 flex-1 pt-1">
-                  <p className="break-words text-sm text-text">
-                    <span className="font-bold">{name}</span> {text}
-                  </p>
-                  {when && (
-                    <p className="mt-0.5 text-xs text-text-muted">{when}</p>
+                  {!isLast && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-4 top-9 bottom-0 -ml-px w-px bg-line"
+                    />
                   )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+
+                  <span
+                    className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${style.tone}`}
+                  >
+                    <Icon size={15} />
+                  </span>
+
+                  <div className="min-w-0 flex-1 pt-1">
+                    <p className="break-words text-sm text-text">
+                      {name && <span className="font-bold">{name} </span>}
+                      {text}
+                    </p>
+                    {when && (
+                      <p className="mt-0.5 text-xs text-text-muted">{when}</p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
         {items.length > ACTIVITY_PREVIEW && (
           <button
@@ -525,6 +599,29 @@ export default function MemberGroupDetails({ id }) {
     Boolean(member.is_leader) ||
     (Boolean(group.leader_name) && member.full_name === group.leader_name);
 
+  // The leader's number may come from the group, a leader object, or the
+  // leader's own entry in the members list. It is the only number shown here.
+  const leaderMember = members.find(isCreator);
+  const leaderPhone =
+    group.leader_phone ||
+    group.leader?.phone ||
+    data.leader?.phone ||
+    data.leader_phone ||
+    viewer?.leader_phone ||
+    leaderMember?.phone ||
+    leaderMember?.user?.phone ||
+    "";
+  const leaderPicture =
+    group.leader_profile_picture_url ||
+    group.leader?.profile_picture_url ||
+    data.leader?.profile_picture_url ||
+    leaderMember?.profile_picture_url ||
+    "";
+  const leaderName = group.leader_name || group.leader?.full_name || "";
+
+  // Members reach the leader here. The leader does not need a card for themselves.
+  const showLeaderContact = Boolean(me) && !viewer.is_leader;
+
   const facts = [
     ["Group status", titleCase(group.status)],
     [
@@ -604,6 +701,17 @@ export default function MemberGroupDetails({ id }) {
               member={me}
               canPay={canPay}
               membershipId={data.my_membership_id}
+            />
+          </section>
+        )}
+
+        {showLeaderContact && (
+          <section>
+            <SectionHeader title="Group leader" />
+            <LeaderContactCard
+              name={leaderName}
+              phone={leaderPhone}
+              picture={leaderPicture}
             />
           </section>
         )}

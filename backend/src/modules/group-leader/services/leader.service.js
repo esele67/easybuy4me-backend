@@ -459,12 +459,14 @@ export async function getGroupOrders(groupId, user) {
 }
 
 // Built from existing records, so it includes history from before this feature.
-export async function getGroupActivity(groupId, user) {
-  const group = await ledGroup(groupId, user);
-  const data = await loadGroupData([group.id]);
-
-  const name = (id) =>
-    data.members.find((m) => same(m.id, id))?.full_name || "A member";
+// Callers must authorize the requester first. Passing viewerId produces the
+// Group Details version: payment events also name the payer, and other
+// members' order references are left out. No event carries amounts or phones.
+function buildGroupActivity(group, data, { viewerId = null } = {}) {
+  const forDetails = viewerId !== null;
+  const member = (id) => data.members.find((m) => same(m.id, id));
+  const name = (id) => member(id)?.full_name || "A member";
+  const isViewer = (id) => same(member(id)?.user_id, viewerId);
 
   const events = [
     {
@@ -474,8 +476,8 @@ export async function getGroupActivity(groupId, user) {
     },
   ];
 
-  const add = (at, type, message) =>
-    at && events.push({ at, type, message });
+  const add = (at, type, message, extra = {}) =>
+    at && events.push({ at, type, message, ...extra });
 
   if (group.approval_status !== "pending") {
     add(
@@ -509,7 +511,14 @@ export async function getGroupActivity(groupId, user) {
     add(
       r.verified_at || r.createdAt,
       r.type,
-      `${verb} ${name(r.group_member_id)} confirmed.`
+      `${verb} ${name(r.group_member_id)} confirmed.`,
+      // The member page words payment events from these two fields.
+      forDetails && r.type === "payment"
+        ? {
+            member_name: name(r.group_member_id),
+            is_you: isViewer(r.group_member_id),
+          }
+        : {}
     );
   }
 
@@ -543,16 +552,47 @@ export async function getGroupActivity(groupId, user) {
   }
 
   for (const o of data.orders) {
+    const showReference = !forDetails || isViewer(o.group_member_id);
+
     add(
       o.createdAt,
       "order",
-      `${name(o.group_member_id)} placed order ${o.reference}.`
+      `${name(o.group_member_id)} placed ${
+        showReference ? `order ${o.reference}` : "an order"
+      }.`
     );
   }
 
   return events
     .sort((a, b) => new Date(b.at) - new Date(a.at))
     .slice(0, 100);
+}
+
+// Leader only. detailsView is used by the Group Details page.
+export async function getGroupActivity(groupId, user, { detailsView = false } = {}) {
+  const group = await ledGroup(groupId, user);
+  const data = await loadGroupData([group.id]);
+
+  return buildGroupActivity(group, data, {
+    viewerId: detailsView ? user.id : null,
+  });
+}
+
+// For people who currently hold a place in the group.
+export async function getMemberGroupActivity(groupId, user) {
+  const group = await PurchasingGroup.findByPk(groupId);
+  if (!group) throw new ApiError(404, "Purchasing group not found.");
+
+  const membership = await GroupMember.findOne({
+    where: { group_id: group.id, user_id: user.id, status: CURRENT },
+  });
+  if (!membership) {
+    throw new ApiError(403, "Only this group's members can see its activity.");
+  }
+
+  const data = await loadGroupData([group.id]);
+
+  return buildGroupActivity(group, data, { viewerId: user.id });
 }
 
 /**

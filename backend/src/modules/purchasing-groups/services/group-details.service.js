@@ -13,6 +13,10 @@ import { ExtensionRequest, AppSetting } from "../../../models/phase3.js";
 import { getNetPaid } from "../../group-members/services/payment-summary.js";
 import { evaluateGroup } from "./group-review.service.js";
 import { lagosToday } from "../../contributions/services/refund.service.js";
+import {
+  getGroupActivity,
+  getMemberGroupActivity,
+} from "../../group-leader/services/leader.service.js";
 
 const CURRENT = ["active", "withdrawing"];
 const productInclude = {
@@ -29,7 +33,7 @@ export async function getGroupDetails(groupId, user) {
     PurchasingGroup.findByPk(groupId, {
       include: [
         productInclude,
-        { model: User, as: "leader", attributes: ["id", "full_name", "profile_picture_url"] },
+        { model: User, as: "leader", attributes: ["id", "full_name", "phone", "profile_picture_url"] },
       ],
     });
 
@@ -52,6 +56,14 @@ export async function getGroupDetails(groupId, user) {
 
   // Catches groups that became eligible without a payment being verified.
   if (await evaluateGroup(group.id)) group = await findGroup();
+
+  // Left undefined for an admin who neither leads nor belongs to the group.
+  let activity;
+  if (isMember) {
+    activity = await getMemberGroupActivity(group.id, user);
+  } else if (isLeader) {
+    activity = await getGroupActivity(group.id, user, { detailsView: true });
+  }
 
   const seesAmounts = isAdmin || isLeader;
   const ids = all.map((m) => m.id);
@@ -173,6 +185,7 @@ export async function getGroupDetails(groupId, user) {
       target_quantity: Number(group.target_quantity),
       payment_deadline: group.payment_deadline,
       leader_name: group.leader?.full_name || null,
+      leader_phone: group.leader?.phone || null,
       leader_profile_picture_url: group.leader?.profile_picture_url || null,
       product: group.product,
     },
@@ -191,6 +204,7 @@ export async function getGroupDetails(groupId, user) {
           note: seesAmounts ? review.note : null,
         }
       : null,
+    activity,
     members,
   };
 }
