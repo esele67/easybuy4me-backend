@@ -255,7 +255,9 @@ const HERO_STYLES = `
   }
 `;
 
-// The banner under the search bar: same design as the member dashboard.
+// The banner under the search bar: same design as the member dashboard. The
+// headline and the cart scene sit side by side, and the "Browse products"
+// button sits underneath, so it always has room on one line.
 function HeroBanner() {
   return (
     <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blush via-cream to-blush/50 p-5 sm:p-6">
@@ -270,25 +272,28 @@ function HeroBanner() {
         style={{ animationDelay: "-4s" }}
       />
 
-      <div className="relative flex items-center">
-        <div className="min-w-0 flex-1 pr-1">
-          <h1 className="text-[23px] font-extrabold leading-[1.15] tracking-tight text-text sm:text-[28px]">
-            What will your group buy?
-          </h1>
-          <p className="mt-2 text-[13px] leading-5 text-text-muted">
-            Pick a product, create a buying group and invite buyers to pay less
-            together.
-          </p>
-          <Link
-            to="/group-leader/browse"
-            className="hb-shine relative mt-4 inline-flex h-11 items-center gap-2 overflow-hidden rounded-full bg-primary-dark px-5 text-sm font-bold text-white shadow-md shadow-primary-dark/25 transition active:scale-95"
-          >
-            <ShoppingBag size={16} />
-            Browse products
-          </Link>
+      <div className="relative">
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[22px] font-extrabold leading-[1.15] tracking-tight text-text sm:text-[28px]">
+              What will your group buy?
+            </h1>
+            <p className="mt-2 text-[13px] leading-5 text-text-muted">
+              Pick a product, create a buying group and invite buyers to pay
+              less together.
+            </p>
+          </div>
+
+          <BuyingIllustration className="-mr-2 w-[8.75rem] shrink-0 sm:w-[12rem]" />
         </div>
 
-        <BuyingIllustration className="-mr-1 w-[9.5rem] shrink-0 sm:w-[12rem]" />
+        <Link
+          to="/group-leader/browse"
+          className="hb-shine relative mt-4 inline-flex h-11 items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-full bg-primary-dark px-6 text-sm font-bold text-white shadow-md shadow-primary-dark/25 transition active:scale-95"
+        >
+          <ShoppingBag size={16} className="shrink-0" />
+          Browse products
+        </Link>
       </div>
     </section>
   );

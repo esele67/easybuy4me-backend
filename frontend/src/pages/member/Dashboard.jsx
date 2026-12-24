@@ -176,8 +176,8 @@ const HERO_STYLES = `
 `;
 
 // The banner under the search bar: soft gradient with drifting colour blobs,
-// a headline, your "Browse products" button with a gentle shine, and the
-// animated cart scene.
+// a headline and the animated cart scene side by side, and the "Browse
+// products" button underneath, so the button always has room on one line.
 function HeroBanner({ onAction }) {
   return (
     <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blush via-cream to-blush/50 p-5 sm:p-6">
@@ -192,25 +192,28 @@ function HeroBanner({ onAction }) {
         style={{ animationDelay: "-4s" }}
       />
 
-      <div className="relative flex items-center">
-        <div className="min-w-0 flex-1 pr-1">
-          <h1 className="text-[23px] font-extrabold leading-[1.15] tracking-tight text-text sm:text-[28px]">
-            What will your group buy?
-          </h1>
-          <p className="mt-2 text-[13px] leading-5 text-text-muted">
-            Pick a product, join a buying group and pay less together.
-          </p>
-          <button
-            type="button"
-            onClick={onAction}
-            className="hb-shine relative mt-4 inline-flex h-11 items-center gap-2 overflow-hidden rounded-full bg-primary-dark px-5 text-sm font-bold text-white shadow-md shadow-primary-dark/25 transition active:scale-95"
-          >
-            <ShoppingBag size={16} />
-            Browse products
-          </button>
+      <div className="relative">
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[22px] font-extrabold leading-[1.15] tracking-tight text-text sm:text-[28px]">
+              What will your group buy?
+            </h1>
+            <p className="mt-2 text-[13px] leading-5 text-text-muted">
+              Pick a product, join a buying group and pay less together.
+            </p>
+          </div>
+
+          <BuyingIllustration className="-mr-2 w-[8.75rem] shrink-0 sm:w-[12rem]" />
         </div>
 
-        <BuyingIllustration className="-mr-1 w-[9.5rem] shrink-0 sm:w-[12rem]" />
+        <button
+          type="button"
+          onClick={onAction}
+          className="hb-shine relative mt-4 inline-flex h-11 items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-full bg-primary-dark px-6 text-sm font-bold text-white shadow-md shadow-primary-dark/25 transition active:scale-95"
+        >
+          <ShoppingBag size={16} className="shrink-0" />
+          Browse products
+        </button>
       </div>
     </section>
   );
