@@ -52,6 +52,9 @@ import { firstNameOf, formatDate, money } from "../../utils/memberFormat";
 
 const CARD = "shadow-[0_1px_2px_rgba(0,0,0,0.05)]";
 
+// The Categories row shows the newest categories, one row of five.
+const CATEGORY_LIMIT = 5;
+
 // Where a product opens. Change this one line if your product page for
 // group leaders lives at a different path.
 const productPath = (id) => `/group-leader/products/${id}`;
@@ -71,6 +74,18 @@ const percent = (value, total) =>
 
 const timeOf = (product) =>
   new Date(product.createdAt || product.created_at || 0).getTime() || 0;
+
+// True when product `a` was added after product `b` (the product id breaks a
+// tie in dates). A missing product is always older.
+const isNewer = (a, b) => {
+  if (!b) return Boolean(a);
+  if (!a) return false;
+
+  const byTime = timeOf(a) - timeOf(b);
+  if (byTime !== 0) return byTime > 0;
+
+  return Number(a.id) > Number(b.id);
+};
 
 // Whole days from today to a date (negative = passed).
 const daysLeft = (value) => {
@@ -208,7 +223,7 @@ function DashboardSkeleton() {
       <Skeleton className="h-12 w-full rounded-2xl" />
       <Skeleton className="h-44 w-full rounded-3xl" />
       <div className="grid grid-cols-5 gap-3">
-        {Array.from({ length: 10 }, (_, index) => (
+        {Array.from({ length: CATEGORY_LIMIT }, (_, index) => (
           <Skeleton key={index} className="aspect-square w-full rounded-2xl" />
         ))}
       </div>
@@ -809,7 +824,8 @@ export default function GroupLeaderDashboard() {
     return Array.isArray(raw) ? raw : raw?.products || [];
   }, [productsLoad.data]);
 
-  // One tile per category, showing its newest product's picture.
+  // The 5 newest categories (ranked by their most recently added product),
+  // each tile showing that category's newest product picture.
   const categories = useMemo(() => {
     const map = new Map();
 
@@ -817,25 +833,21 @@ export default function GroupLeaderDashboard() {
       const name = String(product.category || "").trim();
       if (!name) return;
 
-      const entry = map.get(name) || { name, count: 0, latest: null };
-      entry.count += 1;
+      const entry = map.get(name) || { name, newest: null, latest: null };
 
-      if (product.image_url) {
-        const newer =
-          !entry.latest ||
-          timeOf(product) > timeOf(entry.latest) ||
-          (timeOf(product) === timeOf(entry.latest) &&
-            Number(product.id) > Number(entry.latest.id));
-
-        if (newer) entry.latest = product;
+      if (isNewer(product, entry.newest)) entry.newest = product;
+      if (product.image_url && isNewer(product, entry.latest)) {
+        entry.latest = product;
       }
 
       map.set(name, entry);
     });
 
     return [...map.values()]
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10)
+      .sort((a, b) =>
+        isNewer(a.newest, b.newest) ? -1 : isNewer(b.newest, a.newest) ? 1 : 0
+      )
+      .slice(0, CATEGORY_LIMIT)
       .map((entry) => ({
         name: entry.name,
         image: entry.latest?.image_url || "",
